@@ -20,15 +20,13 @@ class WhatsNew {
   WhatsNew._();
 
   /// The release [items] describe, without the build number.
-  static const version = '1.57.0';
+  static const version = '1.58.0';
 
   static const items = [
-    WhatsNewItem(Icons.auto_fix_high, 'Auto-categorise rules',
-        'Tell the app once: "contains zomato → Food, #eatingout". SMS and CSV imports and new expenses are filed that way. More → Auto-categorise.'),
-    WhatsNewItem(Icons.history, 'Tidy up the past',
-        'A rule shows the past transactions it matches and can update them all at once, with Undo.'),
-    WhatsNewItem(Icons.lightbulb_outline, 'Rules from your fixes',
-        'Move a transaction to another category and the app offers to make it a rule.'),
+    WhatsNewItem(Icons.credit_card, 'SMS remembers your card',
+        'When an alert names a card number none of your accounts has, pick the account once: the number is saved on it and its next alerts fill in by themselves.'),
+    WhatsNewItem(Icons.event_repeat, 'Steadier EMIs and recurring',
+        'EMI instalments post all-or-nothing, and recurring rules on an archived account are paused instead of posting.'),
   ];
 
   static const _kSeen = 'whatsNewSeenVersion';
