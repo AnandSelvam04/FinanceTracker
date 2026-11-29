@@ -14,6 +14,10 @@ class _DraftCard extends StatefulWidget {
   /// The message was dismissed before and is shown again on request.
   final bool dismissedEarlier;
 
+  /// Called after the user picks the account the money left, so the screen
+  /// can remember a card number no account carried yet.
+  final ValueChanged<int?>? onSourcePicked;
+
   const _DraftCard({
     super.key,
     required this.draft,
@@ -24,6 +28,7 @@ class _DraftCard extends StatefulWidget {
     required this.onShowRaw,
     this.onIgnoreMerchant,
     this.dismissedEarlier = false,
+    this.onSourcePicked,
   });
 
   @override
@@ -489,6 +494,7 @@ class _DraftCardState extends State<_DraftCard> {
                             onChanged: (v) {
                               draft.accountId = v;
                               widget.onChanged();
+                              widget.onSourcePicked?.call(v);
                             },
                           ),
                         ),
@@ -520,6 +526,7 @@ class _DraftCardState extends State<_DraftCard> {
                             onChanged: (v) {
                               draft.accountId = v;
                               widget.onChanged();
+                              widget.onSourcePicked?.call(v);
                             },
                           ),
                         ),

@@ -18,6 +18,7 @@ import '../services/recurring_service.dart';
 import '../services/notification_service.dart';
 import '../services/sms_service.dart';
 import '../utils/app_colors.dart';
+import '../utils/app_logger.dart';
 import '../utils/currency_format.dart';
 import '../utils/date_format.dart';
 import '../utils/db_constants.dart';
@@ -419,8 +420,9 @@ class _SmsReviewScreenState extends State<SmsReviewScreen>
                 '${chosen.length == 1 ? '' : 's'}.$ruleNote')),
       );
     } catch (e, st) {
-      messenger.showSnackBar(
-          SnackBar(content: Text(friendlyError("Couldn't import these messages", e, st))));
+      messenger.showSnackBar(SnackBar(
+          content:
+              Text(friendlyError("Couldn't import these messages", e, st))));
     } finally {
       if (mounted) setState(() => _importing = false);
     }
@@ -617,6 +619,49 @@ class _SmsReviewScreenState extends State<SmsReviewScreen>
     });
   }
 
+  /// The user picked [accountId] for a message naming a card number that no
+  /// account carries ("None of your accounts ends in ••6003"). When the
+  /// account has no number of its own, the number is saved on it, so the
+  /// next alert from that card fills itself in. The other rows in the queue
+  /// naming the same number are filled at once.
+  Future<void> _rememberLast4(SmsDraft draft, int? accountId) async {
+    final digits = draft.parsed.last4;
+    if (accountId == null || digits == null || digits.length != 4) return;
+    if (draft.sameLast4Count != 0) return;
+    final provider = context.read<AccountProvider>();
+    final account = provider.accountById(accountId);
+    if (account == null || account.last4 != null) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await provider.updateAccount(account.copyWith(last4: digits));
+    } catch (e, s) {
+      AppLogger.error('Saving the card number from an SMS failed', e, s);
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      for (final d in _drafts) {
+        if (d.accountId == null &&
+            d.sameLast4Count == 0 &&
+            d.parsed.last4 == digits) {
+          d.accountId = accountId;
+        }
+      }
+    });
+    messenger.showSnackBar(SnackBar(
+      content: Text('Saved ••$digits on ${account.name}. Its alerts will '
+          'pick it from now on.'),
+      action: SnackBarAction(
+        label: 'Undo',
+        onPressed: () {
+          final current = provider.accountById(accountId);
+          if (current == null || current.last4 != digits) return;
+          unawaited(provider.updateAccount(current.copyWith(clearLast4: true)));
+        },
+      ),
+    ));
+  }
+
   Future<void> _showRawMessage(SmsDraft draft) async {
     await showDialog(
       context: context,
@@ -728,6 +773,8 @@ class _SmsReviewScreenState extends State<SmsReviewScreen>
                           onShowRaw: () => _showRawMessage(_drafts[i]),
                           dismissedEarlier: _dismissedRefs
                               .contains(_drafts[i].parsed.sourceRef),
+                          onSourcePicked: (id) =>
+                              unawaited(_rememberLast4(_drafts[i], id)),
                         ),
                       ),
                     ),
