@@ -27,39 +27,42 @@ class EmiService {
     required DateTime convertedOn,
     bool purchaseRecorded = true,
   }) async {
-    final db = DBService();
-    final loanId = await db.insertAccount(Account(
-      name: 'EMI · $description',
-      type: 'loan',
-      currency: card.currency,
-      rate: card.rate,
-      openingBalance: purchaseRecorded ? 0 : -principal,
-      // Ties the loan to the card: its unpaid principal holds the limit.
-      sharedLimitWith: card.id,
-    ));
-    final planId = await db.insertEmiPlan(EmiPlan(
-      cardId: card.id!,
-      loanAccountId: loanId,
-      description: description,
-      principal: principal,
-      months: months,
-      monthlyAmount: monthlyAmount,
-      firstDate: firstDate,
-    ));
-    if (purchaseRecorded) {
-      await db.insertExpense(Expense(
-        description: 'Converted to EMI · $description',
-        amount: principal,
-        date: convertedOn,
-        category: 'Transfer',
-        paymentMode: 'Other',
-        type: DbConstants.txTransfer,
-        accountId: loanId,
-        toAccountId: card.id,
-        sourceRef: 'emi:$planId:convert',
-      ));
-    }
-    return planId;
+    // One transaction, so a crash can't leave a loan without its plan or a
+    // plan whose purchase is still on the card.
+    int? loanId;
+    return DBService().insertEmiConversion(
+      Account(
+        name: 'EMI · $description',
+        type: 'loan',
+        currency: card.currency,
+        rate: card.rate,
+        openingBalance: purchaseRecorded ? 0 : -principal,
+        // Ties the loan to the card: its unpaid principal holds the limit.
+        sharedLimitWith: card.id,
+      ),
+      (id) => EmiPlan(
+        cardId: card.id!,
+        loanAccountId: loanId = id,
+        description: description,
+        principal: principal,
+        months: months,
+        monthlyAmount: monthlyAmount,
+        firstDate: firstDate,
+      ),
+      !purchaseRecorded
+          ? null
+          : (planId) => Expense(
+                description: 'Converted to EMI · $description',
+                amount: principal,
+                date: convertedOn,
+                category: 'Transfer',
+                paymentMode: 'Other',
+                type: DbConstants.txTransfer,
+                accountId: loanId,
+                toAccountId: card.id,
+                sourceRef: 'emi:$planId:convert',
+              ),
+    );
   }
 
   static Future<int>? _inFlight;
@@ -89,43 +92,55 @@ class EmiService {
     for (final p in plans) {
       final due = p.billedBy(at);
       for (var k = 0; k < due; k++) {
-        final ref = p.sourceRef(k);
-        if (seen.contains(ref)) continue;
-        await postInstalment(p, k);
+        // Each row is checked on its own ref: an instalment whose principal
+        // landed but whose interest didn't (a crash between two separate
+        // inserts, before they shared a transaction) gets its interest now
+        // rather than never.
+        final rows = instalmentRows(p, k)
+            .where((e) => !seen.contains(e.sourceRef))
+            .toList();
+        if (rows.isEmpty) continue;
+        await db.insertExpenses(rows);
         posted++;
       }
     }
     return posted;
   }
 
-  /// Instalment [k] of [plan]: its principal part moves from the card to the
-  /// loan, and its interest part is an expense on the card.
+  /// Posts instalment [k] of [plan] in one transaction.
   static Future<void> postInstalment(EmiPlan plan, int k) async {
-    final db = DBService();
+    await DBService().insertExpenses(instalmentRows(plan, k));
+  }
+
+  /// The rows instalment [k] of [plan] posts: its principal part moves from
+  /// the card to the loan, and its interest part (if any) is an expense on
+  /// the card.
+  static List<Expense> instalmentRows(EmiPlan plan, int k) {
     final date = plan.dateOf(k);
     final label = 'EMI ${k + 1}/${plan.months} · ${plan.description}';
-    await db.insertExpense(Expense(
-      description: label,
-      amount: plan.principalPart(k),
-      date: date,
-      category: 'Transfer',
-      paymentMode: 'Credit Card',
-      type: DbConstants.txTransfer,
-      accountId: plan.cardId,
-      toAccountId: plan.loanAccountId,
-      sourceRef: plan.sourceRef(k),
-    ));
     final interest = plan.interestPart(k);
-    if (interest > 0) {
-      await db.insertExpense(Expense(
-        description: 'Interest · $label',
-        amount: interest,
+    return [
+      Expense(
+        description: label,
+        amount: plan.principalPart(k),
         date: date,
-        category: interestCategory,
+        category: 'Transfer',
         paymentMode: 'Credit Card',
+        type: DbConstants.txTransfer,
         accountId: plan.cardId,
-        sourceRef: '${plan.sourceRef(k)}:interest',
-      ));
-    }
+        toAccountId: plan.loanAccountId,
+        sourceRef: plan.sourceRef(k),
+      ),
+      if (interest > 0)
+        Expense(
+          description: 'Interest · $label',
+          amount: interest,
+          date: date,
+          category: interestCategory,
+          paymentMode: 'Credit Card',
+          accountId: plan.cardId,
+          sourceRef: '${plan.sourceRef(k)}:interest',
+        ),
+    ];
   }
 }

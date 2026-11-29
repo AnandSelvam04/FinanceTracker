@@ -366,6 +366,28 @@ extension AccountQueries on DBService {
     return db.insert(DbConstants.tableEmiPlans, plan.toMap());
   }
 
+  /// Creates an EMI conversion in one transaction: the [loan] account, the
+  /// plan built on its id, and — when [transfer] is given — the row moving
+  /// the purchase off the card. Separate inserts could leave an orphan loan
+  /// account, or a plan whose purchase still sat on the card, if the app was
+  /// killed part-way. Returns the new plan's id.
+  Future<int> insertEmiConversion(
+    Account loan,
+    EmiPlan Function(int loanId) plan,
+    Expense Function(int planId)? transfer,
+  ) async {
+    final db = await database;
+    return db.transaction((txn) async {
+      final loanId = await txn.insert(DbConstants.tableAccounts, loan.toMap());
+      final planId =
+          await txn.insert(DbConstants.tableEmiPlans, plan(loanId).toMap());
+      if (transfer != null) {
+        await txn.insert(DbConstants.tableExpenses, transfer(planId).toMap());
+      }
+      return planId;
+    });
+  }
+
   Future<List<EmiPlan>> getEmiPlans() async {
     final db = await database;
     final rows =
