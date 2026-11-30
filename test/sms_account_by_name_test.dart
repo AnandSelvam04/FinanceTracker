@@ -134,4 +134,26 @@ void main() {
     final d = SmsDraft.from(p, [federal, icici]);
     expect(d.accountId, 7);
   });
+
+  group('ICICI "for UPI-<ref>-<payee>" names the payee', () {
+    String payee(String narration) => parse(
+            'ICICI Bank Credit Card XX6003 debited for INR 360.00 on '
+            '30-Nov-26 for UPI-$narration. To dispute call 18001080/SMS '
+            'BLOCK 6003 to 9215676766',
+            sender: 'JD-ICICIT-S')
+        .description;
+
+    test('one word', () => expect(payee('670006315645-GANAMUTH'), 'GANAMUTH'));
+    test('two words', () => expect(payee('669913141367-NEW JEEV'), 'NEW JEEV'));
+    test('amount, card and date are unchanged', () {
+      final p = parse(
+          'ICICI Bank Credit Card XX6003 debited for INR 360.00 on 30-Nov-26 '
+          'for UPI-670006315645-GANAMUTH. To dispute call 18001080/SMS BLOCK '
+          '6003 to 9215676766',
+          sender: 'JD-ICICIT-S');
+      expect(p.amount, 36000);
+      expect(p.last4, '6003');
+      expect(p.isExpense, isTrue);
+    });
+  });
 }
