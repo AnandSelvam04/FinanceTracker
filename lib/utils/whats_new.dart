@@ -20,11 +20,11 @@ class WhatsNew {
   WhatsNew._();
 
   /// The release [items] describe, without the build number.
-  static const version = '1.58.0';
+  static const version = '1.58.1';
 
   static const items = [
     WhatsNewItem(Icons.credit_card, 'SMS remembers your card',
-        'When an alert names a card number none of your accounts has, pick the account once: the number is saved on it and its next alerts fill in by themselves.'),
+        'A card added without its last 4 digits now gets its alerts by name ("ICICI Bank Credit Card XX6003" → your ICICI card), and importing one saves the number on the card.'),
     WhatsNewItem(Icons.event_repeat, 'Steadier EMIs and recurring',
         'EMI instalments post all-or-nothing, and recurring rules on an archived account are paused instead of posting.'),
   ];

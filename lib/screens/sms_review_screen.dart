@@ -407,6 +407,7 @@ class _SmsReviewScreenState extends State<SmsReviewScreen>
         investments: investmentDrafts,
         expenses: txDrafts.where((d) => d.canBeInvestment),
       );
+      await _saveCardNumbers(chosen, accountProvider);
       await accountProvider.refreshBalances();
       if (!mounted) return;
       setState(() => _drafts.removeWhere((d) => d.selected));
@@ -617,6 +618,30 @@ class _SmsReviewScreenState extends State<SmsReviewScreen>
         if (d.selected) d.accountId = chosen;
       }
     });
+  }
+
+  /// Saves the card number an imported alert named on the account it went
+  /// to, when that account had none and no other account carries it, so the
+  /// account shows it and the card's later alerts match by number. A failure
+  /// here never undoes the import.
+  Future<void> _saveCardNumbers(
+      List<SmsDraft> imported, AccountProvider provider) async {
+    final saved = <int>{};
+    for (final d in imported) {
+      final digits = d.parsed.last4;
+      final id = d.accountId;
+      if (id == null || digits == null || digits.length != 4) continue;
+      if (d.sameLast4Count != 0 || saved.contains(id)) continue;
+      final account = provider.accountById(id);
+      if (account == null || account.last4 != null) continue;
+      if (provider.accounts.any((a) => a.last4 == digits)) continue;
+      try {
+        await provider.updateAccount(account.copyWith(last4: digits));
+        saved.add(id);
+      } catch (e, s) {
+        AppLogger.error('Saving the card number from an SMS failed', e, s);
+      }
+    }
   }
 
   /// The user picked [accountId] for a message naming a card number that no

@@ -66,10 +66,22 @@ void main() {
       expect(p.matchAccount([federalSavings, federalCard])?.id, 5);
     });
 
-    test('a number in the message still decides, never the name', () {
+    test('a number no account carries falls back to the name', () {
       final p = parse('Rs.500 spent on Scapia Card XX1111 at AMAZON');
       expect(p.last4, '1111');
+      // Scapia has no number saved, so its name decides.
+      expect(p.matchAccount(accounts)?.id, 3);
+    });
+
+    test('never to an account saved with a different number', () {
+      final p = parse('Rs.500 spent on HDFC Card XX1111 at AMAZON');
+      // Both HDFC cards carry other numbers: this is a third card.
       expect(p.matchAccount(accounts), isNull);
+    });
+
+    test('a number an account carries decides over the name', () {
+      final p = parse('Rs.500 spent on Scapia Card XX9812 at AMAZON');
+      expect(p.matchAccount(accounts)?.id, 1);
     });
   });
 
@@ -107,5 +119,19 @@ void main() {
           'by UPI 512345678901');
       expect(SmsDraft.from(p, accounts).accountId, 2);
     });
+  });
+
+  test("an ICICI card saved without its number gets ICICI's alerts", () {
+    final icici =
+        Account(id: 7, name: 'ICICI Credit Card', type: 'credit_card');
+    final federal = Account(id: 8, name: 'Federal Savings', type: 'bank');
+    final p = parse(
+        'ICICI Bank Credit Card XX6003 debited for INR 78.00 on 29-Nov-26 '
+        'for UPI-669913141367-NEW JEEV. To dispute call 18001080/SMS BLOCK '
+        '6003 to 9215676766',
+        sender: 'JD-ICICIT-S');
+    expect(p.last4, '6003');
+    final d = SmsDraft.from(p, [federal, icici]);
+    expect(d.accountId, 7);
   });
 }

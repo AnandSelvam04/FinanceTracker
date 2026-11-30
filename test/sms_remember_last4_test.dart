@@ -51,8 +51,8 @@ void main() {
         ];
 
     final accounts = (await tester.runAsync(() async {
-      await DBService().insertAccount(
-          Account(name: 'ICICI Credit Card', type: 'credit_card'));
+      await DBService()
+          .insertAccount(Account(name: 'Amazon Pay Card', type: 'credit_card'));
       await DBService()
           .insertAccount(Account(name: 'Federal Savings', type: 'bank'));
       final a = AccountProvider();
@@ -83,7 +83,7 @@ void main() {
     await tester
         .tap(find.widgetWithText(DropdownButtonFormField<int?>, 'None').first);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('ICICI Credit Card').last);
+    await tester.tap(find.text('Amazon Pay Card').last);
     for (var i = 0; i < 10; i++) {
       await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 50)));
@@ -93,9 +93,67 @@ void main() {
     expect(accounts.accountById(card.id)!.last4, '6003');
     // The second ₹ row with the same number filled in as well.
     expect(find.textContaining('None of your accounts'), findsNothing);
-    expect(find.textContaining('Saved ••6003 on ICICI Credit Card'),
-        findsOneWidget);
+    expect(
+        find.textContaining('Saved ••6003 on Amazon Pay Card'), findsOneWidget);
     final stored = await tester.runAsync(() => DBService().getAccounts());
     expect(stored!.firstWhere((a) => a.id == card.id).last4, '6003');
+  });
+  testWidgets(
+      'an ICICI card with no number saved fills in and keeps the number on import',
+      (tester) async {
+    final now = DateTime.now();
+    RawSms icici(String amount, String payee, int minutesAgo) => RawSms(
+        sender: 'JD-ICICIT-S',
+        body: 'ICICI Bank Credit Card XX6003 debited for INR $amount on '
+            '29-Nov-26 for UPI-669913141367-$payee. To dispute call '
+            '18001080/SMS BLOCK 6003 to 9215676766',
+        receivedAt: now.subtract(Duration(minutes: minutesAgo)));
+    SmsService.inboxOverride = () async => [
+          icici('78.00', 'NEW JEEV', 1),
+          icici('580.00', 'VEDHA', 2),
+        ];
+
+    final accounts = (await tester.runAsync(() async {
+      await DBService().insertAccount(
+          Account(name: 'ICICI Credit Card', type: 'credit_card'));
+      await DBService()
+          .insertAccount(Account(name: 'Federal Savings', type: 'bank'));
+      final a = AccountProvider();
+      await a.fetchAccounts();
+      return a;
+    }))!;
+    final card = accounts.accounts.firstWhere((a) => a.type == 'credit_card');
+
+    await tester.binding.setSurfaceSize(const Size(360, 3000));
+    await tester.pumpWidget(MultiProvider(
+      providers: [
+        ChangeNotifierProvider<AccountProvider>.value(value: accounts),
+        ChangeNotifierProvider(create: (_) => ExpenseProvider()),
+        ChangeNotifierProvider(create: (_) => InvestmentProvider()),
+        ChangeNotifierProvider(create: (_) => RecurringProvider()),
+      ],
+      child: const MaterialApp(home: SmsReviewScreen()),
+    ));
+    for (var i = 0; i < 20 && find.byType(Card).evaluate().isEmpty; i++) {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+    }
+    // Filled in by name: the card has no number saved.
+    expect(find.textContaining('None of your accounts'), findsNothing);
+    final dropdowns = tester.widgetList<DropdownButtonFormField<int?>>(
+        find.byType(DropdownButtonFormField<int?>));
+    expect(dropdowns.map((w) => w.initialValue), [card.id, card.id]);
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Import 2 selected'));
+    for (var i = 0; i < 20; i++) {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+    }
+    final stored = await tester.runAsync(() => DBService().getAccounts());
+    expect(stored!.firstWhere((a) => a.id == card.id).last4, '6003');
+    final rows = await tester.runAsync(() => DBService().getExpenses());
+    expect(rows!.map((e) => e.accountId), everyElement(card.id));
   });
 }
