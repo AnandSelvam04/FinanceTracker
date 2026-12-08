@@ -364,10 +364,12 @@ class SmsImport {
 
   static const _smsRefPrefix = 'sms:';
 
-  /// Whether [ref] marks a transaction imported from an SMS (as opposed to a
-  /// CSV row or one entered by hand).
+  /// Whether [ref] marks a transaction imported from a bank alert — an SMS,
+  /// or an email read the same way (see [EmailAlerts.refFor]) — as opposed
+  /// to a CSV row or one entered by hand.
   static bool isSmsSourceRef(String? ref) =>
-      ref?.startsWith(_smsRefPrefix) ?? false;
+      (ref?.startsWith(_smsRefPrefix) ?? false) ||
+      (ref?.startsWith('email:') ?? false);
 
   /// A stable id for one SMS, used to keep a rescan from re-importing it.
   ///

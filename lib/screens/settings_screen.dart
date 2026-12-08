@@ -8,6 +8,7 @@ import '../providers/settings_provider.dart';
 import '../utils/app_lock.dart';
 import '../services/db_service.dart';
 import '../services/notification_service.dart';
+import '../services/gmail_service.dart';
 import '../services/sms_service.dart';
 import '../utils/build_info.dart';
 import '../utils/currency_format.dart';
@@ -495,6 +496,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ),
                 ],
+                if (GmailService.isSupported) ...[
+                  const Divider(),
+                  header('Email import'),
+                  spot(
+                    'Read Gmail for transactions',
+                    SwitchListTile(
+                      secondary: const Icon(Icons.mail_outline),
+                      title: const Text('Read Gmail for transactions'),
+                      subtitle: const Text(
+                          'Find bank alert emails in your Gmail, read-only. '
+                          'Mail is fetched to this phone and read here, never '
+                          'sent anywhere else; nothing is recorded without '
+                          'your confirmation.'),
+                      isThreeLine: true,
+                      value: settings.emailImportEnabled,
+                      onChanged: (v) => _setEmailImport(settings, v),
+                    ),
+                  ),
+                ],
                 const Divider(),
                 header('Security'),
                 spot(
@@ -625,6 +645,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (await NotificationService.instance.requestPermission()) return true;
     _permissionRefused('show notifications');
     return false;
+  }
+
+  /// Switches Gmail import on or off. Turning it on asks for Gmail access
+  /// straight away, so it either works or visibly does not.
+  Future<void> _setEmailImport(SettingsProvider settings, bool on) async {
+    if (!on) {
+      await settings.setEmailImportEnabled(false);
+      return;
+    }
+    await settings.setEmailImportEnabled(true);
+    String? problem;
+    try {
+      if (!await GmailService.hasAccess()) {
+        problem = 'Gmail access wasn\'t given, so this stays off.';
+      }
+    } on GmailException catch (e) {
+      problem = e.message;
+    }
+    if (problem == null) return;
+    await settings.setEmailImportEnabled(false);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(problem), duration: const Duration(seconds: 8)));
   }
 
   /// Explains a refused permission, with a way to Android's settings.

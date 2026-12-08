@@ -12,10 +12,12 @@ import '../providers/recurring_provider.dart';
 import '../services/category_memory.dart';
 import '../services/category_rules.dart';
 import '../services/db_service.dart';
+import '../services/gmail_service.dart';
 import '../services/investment_merchants.dart';
 import '../services/recurring_detector.dart';
 import '../services/recurring_service.dart';
 import '../services/notification_service.dart';
+import '../services/sms_import.dart';
 import '../services/sms_service.dart';
 import '../utils/app_colors.dart';
 import '../utils/currency_format.dart';
@@ -41,8 +43,12 @@ const String _kOther = 'Other';
 /// wrong balance. Dismissed messages are remembered (see
 /// [DBService.ignoreSourceRefs]) so a later scan does not offer them again —
 /// unless the user turns on "Show dismissed" to recover one.
+///
+/// The same queue reviews bank alert emails from Gmail when [source] is
+/// [AlertSource.email].
 class SmsReviewScreen extends StatefulWidget {
-  const SmsReviewScreen({super.key});
+  final AlertSource source;
+  const SmsReviewScreen({super.key, this.source = AlertSource.sms});
 
   @override
   State<SmsReviewScreen> createState() => _SmsReviewScreenState();
@@ -58,13 +64,21 @@ class _SmsReviewScreenState extends State<SmsReviewScreen>
   /// straight away instead of leaving the refusal on screen.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed || !_permissionDenied) return;
+    if (state != AppLifecycleState.resumed || !_permissionDenied || _email) {
+      return;
+    }
     unawaited(SmsService.hasPermission().then((granted) {
       if (granted && mounted && _permissionDenied && !_loading) {
         unawaited(_scan());
       }
     }));
   }
+
+  bool get _email => widget.source == AlertSource.email;
+
+  /// Why the last Gmail scan failed, in words for the user; null when it
+  /// didn't.
+  String? _error;
 
   List<SmsDraft> _drafts = [];
   bool _loading = true;
@@ -106,7 +120,7 @@ class _SmsReviewScreenState extends State<SmsReviewScreen>
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) => _scan());
     // The alerts caught as they arrived are all in the queue below.
-    unawaited(NotificationService.instance.cancelSmsCaptures());
+    if (!_email) unawaited(NotificationService.instance.cancelSmsCaptures());
   }
 
   @override
@@ -121,7 +135,7 @@ class _SmsReviewScreenState extends State<SmsReviewScreen>
         _scanCoversBacklog &&
         !_loading &&
         _drafts.isEmpty) {
-      unawaited(SmsService.markReviewedThrough(scannedAt));
+      unawaited(SmsService.markReviewedThrough(scannedAt, widget.source));
     }
     super.dispose();
   }
@@ -192,8 +206,25 @@ class _SmsReviewScreenState extends State<SmsReviewScreen>
       await accountProvider.fetchAccounts();
     }
 
-    final granted = await SmsService.requestPermission();
-    final blocked = granted ? false : await SmsService.isPermissionBlocked();
+    _error = null;
+    final bool granted;
+    try {
+      granted = _email
+          ? await GmailService.hasAccess()
+          : await SmsService.requestPermission();
+    } on GmailException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _permissionDenied = true;
+        _error = e.message;
+        _drafts = [];
+      });
+      return;
+    }
+    final blocked = granted || _email
+        ? false
+        : await SmsService.isPermissionBlocked();
     if (!mounted) return;
     if (!granted) {
       setState(() {
@@ -206,17 +237,30 @@ class _SmsReviewScreenState extends State<SmsReviewScreen>
     }
 
     final now = DateTime.now();
-    final reviewedThrough = await SmsService.reviewedThrough();
+    final reviewedThrough = await SmsService.reviewedThrough(widget.source);
     final backlogStart = SmsService.scanStartSince(reviewedThrough, now);
     _sinceReviewFrom = backlogStart;
     final range = _range;
-    final found = await SmsService.scan(
-      now: now,
-      window: range.window,
-      from: range.from,
-      to: range.to,
-      includeDismissed: _includeDismissed,
-    );
+    List<ParsedSms> found;
+    try {
+      found = await SmsService.scan(
+        now: now,
+        window: range.window,
+        from: range.from,
+        to: range.to,
+        includeDismissed: _includeDismissed,
+        source: widget.source,
+      );
+    } on GmailException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _permissionDenied = false;
+        _error = e.message;
+        _drafts = [];
+      });
+      return;
+    }
     // Hand-entered rows near the scan window, so a message that duplicates one
     // can be flagged rather than silently recorded twice. Bounded to the
     // window the candidates can fall in (plus the duplicate tolerance either
@@ -244,6 +288,17 @@ class _SmsReviewScreenState extends State<SmsReviewScreen>
       now.add(const Duration(days: 1)),
     );
     if (!mounted) return;
+    // With SMS and email import both on, a payment imported from one arrives
+    // again by the other; once one is in the ledger the other is not offered.
+    final echoClaimed = <Object>{};
+    found = [
+      for (final p in found)
+        if (SmsMatching.importedFromOtherSource(
+                p, p.matchAccount(accountProvider.activeAccounts)?.id, existing,
+                claimed: echoClaimed) ==
+            null)
+          p
+    ];
     // Shared across the drafts so one hand-entered row is flagged as the
     // duplicate of at most one message.
     final claimed = <Object>{};
@@ -633,13 +688,43 @@ class _SmsReviewScreenState extends State<SmsReviewScreen>
     );
   }
 
+  /// Takes back this app's Gmail access, after asking, and leaves the queue.
+  Future<void> _disconnectGmail() async {
+    final account = await GmailService.accountEmail();
+    if (!mounted) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Disconnect Gmail?'),
+        content: Text('Finance Tracker will stop reading '
+            '${account ?? 'your Gmail'}. Transactions already imported stay. '
+            'The next Gmail import asks for access again, and can use a '
+            'different account.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel')),
+          TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Disconnect')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await GmailService.disconnect();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('Gmail disconnected.')));
+    Navigator.pop(context);
+  }
+
   @override
   Widget build(BuildContext context) {
     final selectedCount = _selected.length;
     final busy = _loading || _importing;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Import from SMS'),
+        title: Text(_email ? 'Import from Gmail' : 'Import from SMS'),
         actions: [
           PopupMenuButton<_ScanSpan>(
             icon: const Icon(Icons.date_range),
@@ -656,7 +741,7 @@ class _SmsReviewScreenState extends State<SmsReviewScreen>
           ),
           IconButton(
             icon: const Icon(Icons.refresh),
-            tooltip: 'Rescan inbox',
+            tooltip: _email ? 'Rescan Gmail' : 'Rescan inbox',
             onPressed: busy ? null : _scan,
           ),
           // Show dismissed lives in the menu: with four icons in the bar the
@@ -667,6 +752,8 @@ class _SmsReviewScreenState extends State<SmsReviewScreen>
             onSelected: (v) {
               if (v == 'ignored') {
                 unawaited(_manageIgnoredMerchants());
+              } else if (v == 'disconnect') {
+                unawaited(_disconnectGmail());
               } else {
                 setState(() => _includeDismissed = !_includeDismissed);
                 unawaited(_scan());
@@ -679,6 +766,9 @@ class _SmsReviewScreenState extends State<SmsReviewScreen>
                   child: const Text('Show dismissed messages')),
               const PopupMenuItem(
                   value: 'ignored', child: Text('Ignored merchants…')),
+              if (_email)
+                const PopupMenuItem(
+                    value: 'disconnect', child: Text('Disconnect Gmail')),
             ],
           ),
         ],
@@ -687,6 +777,8 @@ class _SmsReviewScreenState extends State<SmsReviewScreen>
           ? const Center(child: CircularProgressIndicator())
           : _drafts.isEmpty
               ? _EmptyState(
+                  source: widget.source,
+                  error: _error,
                   permissionDenied: _permissionDenied,
                   permissionBlocked: _permissionBlocked,
                   rangeLabel: _range.label,

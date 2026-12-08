@@ -27,6 +27,7 @@ import 'tutorial_screen.dart';
 import 'monthly_summary_screen.dart';
 import 'recurring_screen.dart';
 import 'settings_screen.dart';
+import '../services/sms_service.dart';
 import 'sms_review_screen.dart';
 import 'spending_calendar_screen.dart';
 import '../utils/font_sizes.dart';
@@ -86,6 +87,7 @@ class _MoreScreenState extends State<MoreScreen> {
   List<_Entry> _entries(BuildContext context, {required bool stale}) {
     final warn = warningColor(context);
     final sms = context.watch<SettingsProvider>().smsImportEnabled;
+    final email = context.watch<SettingsProvider>().emailImportEnabled;
     return [
       _Entry('Insights', Destinations.reports, 'Reports',
           subtitle: 'Week, month, year or any dates · PDF and Excel',
@@ -142,6 +144,12 @@ class _MoreScreenState extends State<MoreScreen> {
             subtitle: 'Find transactions in bank alerts',
             words: 'bank alerts messages review',
             onTap: () => _open(const SmsReviewScreen())),
+      if (email)
+        _Entry('Data', Destinations.email, 'Import from Gmail',
+            subtitle: 'Find transactions in bank alert emails',
+            words: 'email mail bank alerts review',
+            onTap: () =>
+                _open(const SmsReviewScreen(source: AlertSource.email))),
       _Entry(
           'Data',
           stale
@@ -193,6 +201,7 @@ class _MoreScreenState extends State<MoreScreen> {
       setting('Roll over unspent budget', 'rollover carry'),
       setting('Budget & bill alerts', 'warnings banner'),
       setting('Read SMS for transactions', 'sms import bank alerts'),
+      setting('Read Gmail for transactions', 'email mail import bank alerts'),
       setting('Push notifications', 'reminders bills'),
       setting('Daily reminder', 'notification log'),
       setting('App lock', 'biometric fingerprint pin security auto-lock'),

@@ -18,7 +18,19 @@ import 'category_rules.dart';
 import 'investment_merchants.dart';
 import 'merchant_categories.dart';
 import 'card_limit_readings.dart';
+import 'gmail_service.dart';
 import 'sms_import.dart';
+
+/// Where a review queue's alerts come from: the phone's SMS inbox, or bank
+/// alert emails in Gmail ([GmailService]). Both go through the same parser
+/// and review; each keeps its own "reviewed through" mark.
+enum AlertSource {
+  sms,
+  email;
+
+  String get _reviewedKey =>
+      this == sms ? 'smsReviewedThrough' : 'emailReviewedThrough';
+}
 
 /// Reads the device SMS inbox and hands each message to [SmsImport].
 ///
@@ -46,7 +58,6 @@ class SmsService {
   /// dismissed is filtered out anyway, so the overlap costs nothing.
   static const _reviewOverlap = Duration(days: 1);
 
-  static const _kReviewedThrough = 'smsReviewedThrough';
   static const _kIgnoredMerchants = 'smsIgnoredMerchants';
   static const _kInvestmentMerchants = 'smsInvestmentMerchants';
 
@@ -69,10 +80,11 @@ class SmsService {
   /// Recorded only once every found message has been imported or dismissed:
   /// moving it forward on every scan would skip messages the user looked at
   /// but left for later.
-  static Future<DateTime?> reviewedThrough() async {
+  static Future<DateTime?> reviewedThrough(
+      [AlertSource source = AlertSource.sms]) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final ms = prefs.getInt(_kReviewedThrough);
+      final ms = prefs.getInt(source._reviewedKey);
       return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
     } catch (e, s) {
       AppLogger.error('Reading the SMS review mark failed', e, s);
@@ -82,13 +94,14 @@ class SmsService {
 
   /// Records that every message up to [at] has been dealt with. Never moves the
   /// mark backwards, so a narrow custom-range scan can't undo a wider one.
-  static Future<void> markReviewedThrough(DateTime at) async {
+  static Future<void> markReviewedThrough(DateTime at,
+      [AlertSource source = AlertSource.sms]) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final current = prefs.getInt(_kReviewedThrough);
+      final current = prefs.getInt(source._reviewedKey);
       final ms = at.millisecondsSinceEpoch;
       if (current != null && current >= ms) return;
-      await prefs.setInt(_kReviewedThrough, ms);
+      await prefs.setInt(source._reviewedKey, ms);
     } catch (e, s) {
       AppLogger.error('Saving the SMS review mark failed', e, s);
     }
@@ -309,17 +322,29 @@ class SmsService {
   /// older messages. Pass [includeDismissed] to surface messages the user
   /// rejected earlier (and those from ignored merchants), so a wrongly
   /// dismissed one can be recovered.
+  ///
+  /// With [source] set to [AlertSource.email] the alerts are read from Gmail
+  /// instead, which throws [GmailException] when it can't be reached.
   static Future<List<ParsedSms>> scan({
     Duration window = defaultWindow,
     DateTime? now,
     DateTime? from,
     DateTime? to,
     bool includeDismissed = false,
+    AlertSource source = AlertSource.sms,
   }) async {
+    final email = source == AlertSource.email;
     // Checked here as well as at the permission gate, so no code path can read
     // the inbox while the setting is off.
-    if (!isSupported || !enabled) return const [];
+    if (email
+        ? (!GmailService.isSupported || !GmailService.enabled)
+        : (!isSupported || !enabled)) {
+      return const [];
+    }
     final lower = from ?? (now ?? DateTime.now()).subtract(window);
+    final messages = email
+        ? await GmailService.fetch(since: lower, to: to)
+        : await _inbox(since: lower);
     final seen =
         await DBService().existingSourceRefs(includeIgnored: !includeDismissed);
     final ignored =
@@ -328,7 +353,7 @@ class SmsService {
     final parsed = <ParsedSms>[];
     final readings = <LimitReading>[];
     final pointReadings = <LimitReading>[];
-    for (final sms in await _inbox(since: lower)) {
+    for (final sms in messages) {
       if (sms.receivedAt.isBefore(lower)) continue;
       if (to != null && sms.receivedAt.isAfter(to)) continue;
       if (SmsImport.isNonBankSender(sms.sender)) continue;
@@ -339,11 +364,15 @@ class SmsService {
       if (reading != null) readings.add(reading);
       final points = CardLimitReadings.pointsFromSms(sms.body, sms.receivedAt);
       if (points != null) pointReadings.add(points);
-      final candidate = SmsImport.parse(
+      var candidate = SmsImport.parse(
         sender: sms.sender,
         body: sms.body,
         receivedAt: sms.receivedAt,
       );
+      final ref = sms.ref;
+      if (candidate != null && ref != null) {
+        candidate = candidate.copyWith(sourceRef: ref);
+      }
       if (candidate == null || seen.contains(candidate.sourceRef)) continue;
       if (isIgnored(candidate, ignored)) continue;
       parsed.add(candidate);
@@ -352,7 +381,10 @@ class SmsService {
     await CardLimitReadings.points.record(pointReadings);
     // Pair up the two alerts one movement produces before sorting, so a card
     // payment shows as a single transfer rather than a debit and a credit.
-    final collapsed = SmsMatching.collapseTransferPairs(parsed)
+    // An email can also repeat itself: the bank's alert and the merchant's
+    // receipt for one purchase.
+    final collapsed = SmsMatching.collapseTransferPairs(
+        email ? SmsMatching.collapseEchoes(parsed) : parsed)
       ..sort((a, b) => b.date.compareTo(a.date));
     return collapsed;
   }
@@ -415,10 +447,15 @@ class RawSms {
   final String body;
   final DateTime receivedAt;
 
+  /// The stored id to use instead of one worked out from the message, for an
+  /// alert whose source has stable ids of its own (a Gmail message).
+  final String? ref;
+
   const RawSms({
     required this.sender,
     required this.body,
     required this.receivedAt,
+    this.ref,
   });
 }
 

@@ -59,6 +59,7 @@ class Destinations {
   static const investments =
       Destination(Icons.trending_up, DestinationColors.teal);
   static const sms = Destination(Icons.sms, DestinationColors.purple);
+  static const email = Destination(Icons.mail, DestinationColors.purple);
   static const backup = Destination(Icons.cloud, DestinationColors.indigo);
   static const customiseHome =
       Destination(Icons.dashboard_customize_outlined, DestinationColors.violet);

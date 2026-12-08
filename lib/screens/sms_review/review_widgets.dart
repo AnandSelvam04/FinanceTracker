@@ -1,6 +1,10 @@
 part of '../sms_review_screen.dart';
 
 class _EmptyState extends StatelessWidget {
+  final AlertSource source;
+
+  /// Why reading Gmail failed, already worded for the user.
+  final String? error;
   final bool permissionDenied;
 
   /// Asking again cannot help; only Android's settings or a reinstall can.
@@ -9,6 +13,8 @@ class _EmptyState extends StatelessWidget {
   final bool includeDismissed;
   final VoidCallback onRetry;
   const _EmptyState({
+    required this.source,
+    required this.error,
     required this.permissionDenied,
     required this.permissionBlocked,
     required this.rangeLabel,
@@ -18,10 +24,19 @@ class _EmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final supported = SmsService.isSupported;
+    final email = source == AlertSource.email;
+    final supported =
+        email ? GmailService.isSupported : SmsService.isSupported;
     final String message;
     if (!supported) {
-      message = 'SMS import works on Android only.';
+      message = '${email ? 'Gmail' : 'SMS'} import works on Android only.';
+    } else if (error != null) {
+      message = error!;
+    } else if (email && permissionDenied) {
+      message = 'Finance Tracker needs read-only access to your Gmail to find '
+          'bank alert emails. Mail is fetched to this phone and read here — '
+          'it is never sent anywhere else, and nothing in your mailbox is '
+          'changed.';
     } else if (permissionBlocked) {
       // The request is refused without a dialog ever showing, so "try again"
       // would just look broken. Say what is really holding it, and offer the
@@ -55,7 +70,10 @@ class _EmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(permissionDenied ? Icons.lock_outline : Icons.sms_outlined,
+            Icon(
+                permissionDenied || error != null
+                    ? Icons.lock_outline
+                    : (email ? Icons.mail_outline : Icons.sms_outlined),
                 size: 48, color: mutedTextColor(context)),
             const SizedBox(height: Space.md),
             Text(message, textAlign: TextAlign.center),
@@ -68,8 +86,8 @@ class _EmptyState extends StatelessWidget {
                 child: Text(permissionBlocked
                     ? 'Open app settings'
                     : permissionDenied
-                        ? 'Grant permission'
-                        : 'Rescan'),
+                        ? (email ? 'Connect Gmail' : 'Grant permission')
+                        : (error != null ? 'Try again' : 'Rescan')),
               ),
               // Back from Android's settings with the permission allowed.
               if (permissionBlocked)

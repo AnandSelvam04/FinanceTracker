@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/sms_auto_capture.dart';
+import '../services/gmail_service.dart';
 import '../services/sms_service.dart';
 import '../utils/app_theme.dart';
 import '../services/category_rules.dart';
@@ -23,6 +24,7 @@ class SettingsProvider extends ChangeNotifier {
   static const _kAlertsEnabled = 'alertsEnabled';
   static const _kNotificationsEnabled = 'notificationsEnabled';
   static const _kSmsImportEnabled = 'smsImportEnabled';
+  static const _kEmailImportEnabled = 'emailImportEnabled';
   static const _kSeedColor = 'seedColorValue';
   static const _kDailyReminder = 'dailyReminderMinutes';
   static const _kHideAmounts = 'hideAmounts';
@@ -70,6 +72,7 @@ class SettingsProvider extends ChangeNotifier {
   /// Off by default: reading the SMS inbox is the app's most intrusive
   /// permission, so it stays inert until the user turns it on.
   bool _smsImportEnabled = false;
+  bool _emailImportEnabled = false;
   bool _smsAutoCapture = false;
 
   String get currencySymbol => _currencySymbol;
@@ -124,6 +127,9 @@ class SettingsProvider extends ChangeNotifier {
 
   bool get smsImportEnabled => _smsImportEnabled;
 
+  /// Whether bank alert emails are read from Gmail (see [GmailService]).
+  bool get emailImportEnabled => _emailImportEnabled;
+
   /// Notify about a bank transaction as its SMS arrives. Only has an effect
   /// while [smsImportEnabled] is on.
   bool get smsAutoCapture => _smsImportEnabled && _smsAutoCapture;
@@ -151,6 +157,7 @@ class SettingsProvider extends ChangeNotifier {
     _alertsEnabled = prefs.getBool(_kAlertsEnabled) ?? true;
     _notificationsEnabled = prefs.getBool(_kNotificationsEnabled) ?? true;
     _smsImportEnabled = prefs.getBool(_kSmsImportEnabled) ?? false;
+    _emailImportEnabled = prefs.getBool(_kEmailImportEnabled) ?? false;
     _smsAutoCapture = prefs.getBool(_kSmsAutoCapture) ?? false;
     _dailyReminderMinutes = prefs.getInt(_kDailyReminder);
     _hideAmounts = prefs.getBool(_kHideAmounts) ?? false;
@@ -172,6 +179,7 @@ class SettingsProvider extends ChangeNotifier {
     final storedSeed = prefs.getInt(_kSeedColor);
     _seedColor = storedSeed != null ? Color(storedSeed) : AppTheme.seed;
     SmsService.enabled = _smsImportEnabled;
+    GmailService.enabled = _emailImportEnabled;
     CurrencyFormat.symbol = _currencySymbol;
     // Loaded here so a restore, which reloads the settings, brings the
     // backup's categories back too.
@@ -241,6 +249,15 @@ class SettingsProvider extends ChangeNotifier {
     await prefs.setBool(_kSmsImportEnabled, value);
     // Reading SMS off also stops listening for new ones.
     await SmsAutoCapture.listen(on: smsAutoCapture);
+    notifyListeners();
+  }
+
+  Future<void> setEmailImportEnabled(bool value) async {
+    _emailImportEnabled = value;
+    // Mirrored like SMS import, so the service refuses to read mail when off.
+    GmailService.enabled = value;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kEmailImportEnabled, value);
     notifyListeners();
   }
 

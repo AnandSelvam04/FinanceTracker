@@ -127,6 +127,7 @@ class ParsedSms {
     String? type,
     String? description,
     String? toLast4,
+    String? sourceRef,
     List<String>? alsoCoversRefs,
   }) =>
       ParsedSms(
@@ -139,7 +140,7 @@ class ParsedSms {
         date: date,
         sender: sender,
         body: body,
-        sourceRef: sourceRef,
+        sourceRef: sourceRef ?? this.sourceRef,
         alsoCoversRefs: alsoCoversRefs ?? this.alsoCoversRefs,
         paymentMode: paymentMode,
         isRefund: isRefund,
