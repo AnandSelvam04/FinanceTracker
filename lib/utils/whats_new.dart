@@ -20,15 +20,15 @@ class WhatsNew {
   WhatsNew._();
 
   /// The release [items] describe, without the build number.
-  static const version = '1.57.0';
+  static const version = '1.58.2';
 
   static const items = [
-    WhatsNewItem(Icons.auto_fix_high, 'Auto-categorise rules',
-        'Tell the app once: "contains zomato → Food, #eatingout". SMS and CSV imports and new expenses are filed that way. More → Auto-categorise.'),
-    WhatsNewItem(Icons.history, 'Tidy up the past',
-        'A rule shows the past transactions it matches and can update them all at once, with Undo.'),
-    WhatsNewItem(Icons.lightbulb_outline, 'Rules from your fixes',
-        'Move a transaction to another category and the app offers to make it a rule.'),
+    WhatsNewItem(Icons.credit_card, 'SMS remembers your card',
+        'A card added without its last 4 digits now gets its alerts by name ("ICICI Bank Credit Card XX6003" → your ICICI card), and importing one saves the number on the card.'),
+    WhatsNewItem(Icons.storefront, 'Cleaner ICICI payee names',
+        'ICICI card alerts paid by UPI now show who you paid ("GANAMUTH") instead of "UPI-670006315645-GANAMUTH", so the category is remembered next time.'),
+    WhatsNewItem(Icons.event_repeat, 'Steadier EMIs and recurring',
+        'EMI instalments post all-or-nothing, and recurring rules on an archived account are paused instead of posting.'),
   ];
 
   static const _kSeen = 'whatsNewSeenVersion';

@@ -262,10 +262,11 @@ class SmsImport {
 
   /// The payee in the slash-separated narration Axis, IndusInd and others
   /// put in a UPI alert: "UPI/P2M/531612345678/BLINKIT",
-  /// "UPI/531612345678/DR/DMART/YESB". Read from the message as sent, since
-  /// the name ends at the line break.
+  /// "UPI/531612345678/DR/DMART/YESB", and ICICI's dashed form in a credit
+  /// card alert, "for UPI-670006315645-GANAMUTH. To dispute …". Read from the
+  /// message as sent, since the name ends at the line break.
   static final _upiNarration = RegExp(
-      r'\bUPI/(?:P2[AMP]/)?\d{6,}/(?:(?:DR|CR)/)?([^/\r\n]{2,40})',
+      r'\bUPI([/-])(?:P2[AMP]\1)?\d{6,}\1(?:(?:DR|CR)\1)?([^/\r\n]{2,40})',
       caseSensitive: false);
 
   /// The other party in an NEFT/IMPS/RTGS narration:
@@ -654,7 +655,7 @@ class SmsImport {
     final bare = _bareVpa.firstMatch(text);
     if (bare != null) return bare.group(1);
 
-    final narrated = _upiNarration.firstMatch(body)?.group(1) ??
+    final narrated = _upiNarration.firstMatch(body)?.group(2) ??
         _wireNarration.firstMatch(text)?.group(1);
     if (narrated != null) {
       final name = narrated
