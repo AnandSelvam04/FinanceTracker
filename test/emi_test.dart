@@ -137,6 +137,35 @@ void main() {
       expect(interest.single.isExpense, isTrue);
     });
 
+    test('an instalment whose interest never landed gets it on the next run',
+        () async {
+      // Before the two rows shared a transaction, a crash between them left
+      // the principal posted and the interest missing for good, since only
+      // the principal's ref was checked.
+      await phoneOnCard(monthly: 1050000);
+      final plan = (await DBService().getEmiPlans()).single;
+      await DBService().insertExpenses([EmiService.instalmentRows(plan, 0)[0]]);
+
+      expect(await EmiService.postDue(now: DateTime(2026, 9, 10)), 1);
+      final rows = await DBService().getExpenses();
+      expect(rows.where((e) => e.sourceRef == plan.sourceRef(0)), hasLength(1));
+      expect(rows.where((e) => e.category == EmiService.interestCategory),
+          hasLength(1));
+      expect(await EmiService.postDue(now: DateTime(2026, 9, 10)), 0);
+    });
+
+    test('converting creates the loan, plan and transfer together', () async {
+      final (card, _) = await phoneOnCard();
+      final plan = (await DBService().getEmiPlans()).single;
+      final loan =
+          (await DBService().getAccounts()).singleWhere((a) => a.isLoan);
+      expect(plan.loanAccountId, loan.id);
+      final move = (await DBService().getExpenses())
+          .singleWhere((e) => e.sourceRef == 'emi:${plan.id}:convert');
+      expect(move.accountId, loan.id);
+      expect(move.toAccountId, card);
+    });
+
     test('deleting the card drops its plans and frees the loan', () async {
       final (card, p) = await phoneOnCard();
       await DBService().deleteAccount(card);

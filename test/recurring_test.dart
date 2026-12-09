@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:finance_tracker/models/account.dart';
 import 'package:finance_tracker/models/expense.dart';
 import 'package:finance_tracker/models/recurring_rule.dart';
 import 'package:finance_tracker/providers/recurring_provider.dart';
@@ -176,6 +177,25 @@ void main() {
           .postDueTransactions(now: DateTime(2026, 1, 10));
       expect(posted, 0);
       expect(await db.getExpenses(), isEmpty);
+    });
+
+    test('a rule on an archived account is paused, not posted', () async {
+      final db = DBService();
+      final closed = await db.insertAccount(
+          Account(name: 'Old bank', type: 'bank', archived: true));
+      await db.insertRecurringRule(RecurringRule(
+        description: 'Rent',
+        amount: 50,
+        category: 'Other',
+        accountId: closed,
+        frequency: DbConstants.freqMonthly,
+        nextDue: DateTime(2026, 1, 1),
+      ));
+      final posted = await RecurringService.instance
+          .postDueTransactions(now: DateTime(2026, 3, 10));
+      expect(posted, 0);
+      expect(await db.getExpenses(), isEmpty);
+      expect((await db.getRecurringRules()).single.enabled, isFalse);
     });
   });
 

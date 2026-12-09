@@ -80,6 +80,7 @@ class Account {
     String? name,
     int? openingBalance,
     String? last4,
+    bool clearLast4 = false,
     int? statementDay,
     int? dueDay,
     int? creditLimit,
@@ -96,7 +97,7 @@ class Account {
         color: color,
         currency: currency,
         rate: rate,
-        last4: last4 ?? this.last4,
+        last4: clearLast4 ? null : (last4 ?? this.last4),
         statementDay: statementDay ?? this.statementDay,
         dueDay: dueDay ?? this.dueDay,
         creditLimit:

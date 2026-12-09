@@ -20,7 +20,7 @@ class WhatsNew {
   WhatsNew._();
 
   /// The release [items] describe, without the build number.
-  static const version = '1.58.0';
+  static const version = '1.59.0';
 
   static const items = [
     WhatsNewItem(Icons.mail_outline, 'Import from Gmail',
