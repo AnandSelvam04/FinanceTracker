@@ -49,6 +49,9 @@ test user. It already is if you added it for Drive.
 - **SMS and email together.** A payment imported from one is not offered
   again by the other: an alert is hidden when a transaction imported from the
   other source has the same amount, direction and account within a day. A
+  payment still waiting in both queues shows only in the SMS one: the Gmail
+  queue leaves out an email when the phone has an SMS for the same payment
+  (one SMS hides one email, so two real same-amount payments both show). A
   bank's alert and the merchant's receipt for the same purchase (both by
   email) are folded into one row.
 - **What is read.** Only mail matching a transaction-alert search

@@ -302,4 +302,82 @@ void main() {
     expect(offered(DashboardLayout.sms, email: true), isFalse);
     expect(offered(DashboardLayout.cards), isTrue);
   });
+
+  group('a payment waiting in both queues', () {
+    final now = DateTime(2026, 12, 8, 12);
+    final at = now.subtract(const Duration(hours: 2));
+
+    RawSms mail(String id, String body) => RawSms(
+        sender: 'HDFCBANK-EMAIL',
+        body: body,
+        receivedAt: at.add(const Duration(minutes: 1)),
+        ref: EmailAlerts.refFor(id));
+    RawSms sms(String body) =>
+        RawSms(sender: 'VM-HDFCBK', body: body, receivedAt: at);
+
+    setUp(() async {
+      SharedPreferences.setMockInitialValues({});
+      await DBService().clearAll();
+      GmailService.enabled = true;
+      SmsService.enabled = true;
+    });
+
+    tearDown(() {
+      GmailService.mailboxOverride = null;
+      GmailService.enabled = false;
+      SmsService.inboxOverride = null;
+      SmsService.enabled = false;
+    });
+
+    Future<List<String>> gmailQueue() async => [
+          for (final p
+              in await SmsService.scan(now: now, source: AlertSource.email))
+            p.description
+        ];
+
+    test('shows only in the SMS queue', () async {
+      SmsService.inboxOverride =
+          () async => [sms('Rs.499.00 debited from A/c XX4821 to SWIGGY')];
+      GmailService.mailboxOverride = ({required since, to}) async => [
+            mail('1', 'Rs.499.00 debited from A/c XX4821 to SWIGGY'),
+            mail('2', 'Rs.1,250.00 debited from A/c XX4821 to AMAZON'),
+          ];
+
+      expect(await gmailQueue(), ['AMAZON']);
+      // The SMS queue keeps it.
+      expect((await SmsService.scan(now: now)).single.description, 'SWIGGY');
+    });
+
+    test('one SMS hides one email: two payments of the same amount', () async {
+      SmsService.inboxOverride =
+          () async => [sms('Rs.100.00 debited from A/c XX4821 to CAFE')];
+      GmailService.mailboxOverride = ({required since, to}) async => [
+            mail('1', 'Rs.100.00 debited from A/c XX4821 to CAFE'),
+            mail('2', 'Rs.100.00 debited from A/c XX4821 to CAFE'),
+          ];
+      expect(await gmailQueue(), ['CAFE']);
+    });
+
+    test('every email shows while SMS import is off', () async {
+      SmsService.enabled = false;
+      SmsService.inboxOverride =
+          () async => [sms('Rs.499.00 debited from A/c XX4821 to SWIGGY')];
+      GmailService.mailboxOverride = ({required since, to}) async =>
+          [mail('1', 'Rs.499.00 debited from A/c XX4821 to SWIGGY')];
+      expect(await gmailQueue(), ['SWIGGY']);
+    });
+
+    test('the Gmail badge counts the same as its queue', () async {
+      SmsService.clearEmailCount();
+      SmsService.inboxOverride =
+          () async => [sms('Rs.499.00 debited from A/c XX4821 to SWIGGY')];
+      GmailService.mailboxOverride = ({required since, to}) async =>
+          [mail('1', 'Rs.499.00 debited from A/c XX4821 to SWIGGY')];
+      expect(
+          await SmsService.pendingCount(
+              now: now, source: AlertSource.email, refresh: true),
+          0);
+      SmsService.clearEmailCount();
+    });
+  });
 }

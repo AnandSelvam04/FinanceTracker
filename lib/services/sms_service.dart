@@ -386,8 +386,52 @@ class SmsService {
     final collapsed = SmsMatching.collapseTransferPairs(
         email ? SmsMatching.collapseEchoes(parsed) : parsed)
       ..sort((a, b) => b.date.compareTo(a.date));
-    return _withoutOtherSourceEchoes(collapsed,
-        from: lower, to: to ?? now ?? DateTime.now());
+    final upper = to ?? now ?? DateTime.now();
+    final unimported =
+        await _withoutOtherSourceEchoes(collapsed, from: lower, to: upper);
+    if (!email) return unimported;
+    return _withoutSmsEchoes(unimported, from: lower, to: upper);
+  }
+
+  /// [emails] without the ones whose payment the phone also has an SMS for.
+  ///
+  /// With both imports on, a payment waiting in both queues would be offered
+  /// twice — and imported twice, by someone who works through one queue and
+  /// then the other. The SMS is the one kept: it arrives first, and its
+  /// queue already handles it. Any SMS counts, whatever became of it: one
+  /// waiting shows in the SMS queue, one imported is in the ledger, and one
+  /// dismissed was a payment the user turned down. Only the phone's inbox is
+  /// read for this, never Gmail again, and only while SMS import is on and
+  /// allowed. Each SMS hides at most one email.
+  static Future<List<ParsedSms>> _withoutSmsEchoes(List<ParsedSms> emails,
+      {required DateTime from, required DateTime to}) async {
+    if (emails.isEmpty || !isSupported || !enabled) return emails;
+    // An echo can be a day either side of the scanned span.
+    const slack = Duration(days: 1);
+    final start = from.subtract(slack);
+    final end = to.add(slack);
+    final sms = <ParsedSms>[];
+    for (final m in await _inbox(since: start)) {
+      if (m.receivedAt.isBefore(start) || m.receivedAt.isAfter(end)) continue;
+      if (SmsImport.isNonBankSender(m.sender)) continue;
+      final parsed = SmsImport.parse(
+          sender: m.sender, body: m.body, receivedAt: m.receivedAt);
+      if (parsed != null) sms.add(parsed);
+    }
+    if (sms.isEmpty) return emails;
+    final used = <int>{};
+    final kept = <ParsedSms>[];
+    for (final e in emails) {
+      var echoed = false;
+      for (var i = 0; i < sms.length; i++) {
+        if (used.contains(i) || !SmsMatching.isEcho(sms[i], e)) continue;
+        used.add(i);
+        echoed = true;
+        break;
+      }
+      if (!echoed) kept.add(e);
+    }
+    return kept;
   }
 
   /// [found] without the alerts whose payment was already imported from the
