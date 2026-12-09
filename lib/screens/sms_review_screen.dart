@@ -241,7 +241,7 @@ class _SmsReviewScreenState extends State<SmsReviewScreen>
     final backlogStart = SmsService.scanStartSince(reviewedThrough, now);
     _sinceReviewFrom = backlogStart;
     final range = _range;
-    List<ParsedSms> found;
+    final List<ParsedSms> found;
     try {
       found = await SmsService.scan(
         now: now,
@@ -288,17 +288,6 @@ class _SmsReviewScreenState extends State<SmsReviewScreen>
       now.add(const Duration(days: 1)),
     );
     if (!mounted) return;
-    // With SMS and email import both on, a payment imported from one arrives
-    // again by the other; once one is in the ledger the other is not offered.
-    final echoClaimed = <Object>{};
-    found = [
-      for (final p in found)
-        if (SmsMatching.importedFromOtherSource(
-                p, p.matchAccount(accountProvider.activeAccounts)?.id, existing,
-                claimed: echoClaimed) ==
-            null)
-          p
-    ];
     // Shared across the drafts so one hand-entered row is flagged as the
     // duplicate of at most one message.
     final claimed = <Object>{};

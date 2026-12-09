@@ -386,7 +386,39 @@ class SmsService {
     final collapsed = SmsMatching.collapseTransferPairs(
         email ? SmsMatching.collapseEchoes(parsed) : parsed)
       ..sort((a, b) => b.date.compareTo(a.date));
-    return collapsed;
+    return _withoutOtherSourceEchoes(collapsed,
+        from: lower, to: to ?? now ?? DateTime.now());
+  }
+
+  /// [found] without the alerts whose payment was already imported from the
+  /// other kind of alert (see [SmsMatching.importedFromOtherSource]). With
+  /// SMS and email import both on, every payment arrives both ways; done
+  /// here so the review queue and the dashboard badge agree.
+  static Future<List<ParsedSms>> _withoutOtherSourceEchoes(
+      List<ParsedSms> found,
+      {required DateTime from,
+      required DateTime to}) async {
+    if (found.isEmpty) return found;
+    final db = DBService();
+    final existing = (await db.getExpensesByDateRange(
+            from.subtract(const Duration(days: 2)),
+            to.add(const Duration(days: 2))))
+        .where((e) => SmsImport.isSmsSourceRef(e.sourceRef))
+        .toList();
+    if (existing.isEmpty) return found;
+    final accounts = [
+      for (final a in await db.getAccounts())
+        if (!a.archived) a
+    ];
+    final claimed = <Object>{};
+    return [
+      for (final p in found)
+        if (SmsMatching.importedFromOtherSource(
+                p, p.matchAccount(accounts)?.id, existing,
+                claimed: claimed) ==
+            null)
+          p
+    ];
   }
 
   /// How many new transaction alerts are waiting since the last review, for
@@ -394,13 +426,50 @@ class SmsService {
   /// or the permission hasn't been granted: this never asks for it (a refused
   /// inbox read is caught in [_inbox] and reads as empty), so opening the
   /// dashboard can't pop a permission dialog.
-  static Future<int> pendingCount({DateTime? now}) async {
-    if (!isSupported || !enabled) return 0;
+  ///
+  /// For [AlertSource.email] the count needs Gmail, so it is kept for
+  /// [emailCountFresh] rather than refetched on every visit to the dashboard
+  /// (pass [refresh] after a review to recount at once). It never asks for
+  /// access, and reads as zero when Gmail can't be reached.
+  static Future<int> pendingCount({
+    DateTime? now,
+    AlertSource source = AlertSource.sms,
+    bool refresh = false,
+  }) async {
     final at = now ?? DateTime.now();
+    if (source == AlertSource.email) {
+      if (!GmailService.isSupported || !GmailService.enabled) return 0;
+      final cached = _emailCount;
+      if (!refresh &&
+          cached != null &&
+          at.difference(cached.at).abs() < emailCountFresh) {
+        return cached.count;
+      }
+      try {
+        final found = await scan(
+            now: at,
+            from: scanStartSince(await reviewedThrough(source), at),
+            source: source);
+        _emailCount = (count: found.length, at: at);
+        return found.length;
+      } on GmailException catch (e) {
+        AppLogger.error('Counting new Gmail alerts failed', e);
+        return 0;
+      }
+    }
+    if (!isSupported || !enabled) return 0;
     final found =
         await scan(now: at, from: scanStartSince(await reviewedThrough(), at));
     return found.length;
   }
+
+  /// How long a count of new Gmail alerts is reused for the badge.
+  static const emailCountFresh = Duration(minutes: 15);
+
+  static ({int count, DateTime at})? _emailCount;
+
+  /// Forgets the cached Gmail count, so the next [pendingCount] fetches.
+  static void clearEmailCount() => _emailCount = null;
 
   /// Reads raw inbox rows, translating the plugin's message type into
   /// [RawSms] so nothing above this line depends on the plugin's classes.

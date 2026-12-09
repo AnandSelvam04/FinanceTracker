@@ -104,6 +104,7 @@ class GmailService {
   /// Takes back the Gmail access, so the next import asks again (and can
   /// pick a different account).
   static Future<void> disconnect() async {
+    SmsService.clearEmailCount();
     try {
       final token = await _token(prompt: false);
       if (token != null) await GoogleAuth.revoke(token);

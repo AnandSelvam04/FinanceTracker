@@ -6,6 +6,8 @@ import 'package:finance_tracker/services/email_alerts.dart';
 import 'package:finance_tracker/services/gmail_service.dart';
 import 'package:finance_tracker/services/sms_import.dart';
 import 'package:finance_tracker/services/sms_service.dart';
+import 'package:finance_tracker/utils/dashboard_layout.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:finance_tracker/utils/db_constants.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:googleapis/gmail/v1.dart' as gmail;
@@ -229,5 +231,75 @@ void main() {
               claimed: claimed),
           isNull);
     });
+  });
+
+  group('new Gmail alerts badge', () {
+    final now = DateTime(2026, 12, 8, 12);
+    var fetches = 0;
+
+    setUp(() async {
+      SharedPreferences.setMockInitialValues({});
+      await DBService().clearAll();
+      SmsService.clearEmailCount();
+      GmailService.enabled = true;
+      fetches = 0;
+      GmailService.mailboxOverride = ({required since, to}) async {
+        fetches++;
+        return [
+          RawSms(
+              sender: 'HDFCBANK-EMAIL',
+              body: 'Rs.499.00 debited from A/c XX4821 to SWIGGY',
+              receivedAt: now.subtract(const Duration(hours: 1)),
+              ref: EmailAlerts.refFor('m1')),
+        ];
+      };
+    });
+
+    tearDown(() {
+      GmailService.mailboxOverride = null;
+      GmailService.enabled = false;
+      SmsService.clearEmailCount();
+    });
+
+    test('counts once, then reuses the count until it goes stale', () async {
+      Future<int> count(DateTime at, {bool refresh = false}) =>
+          SmsService.pendingCount(
+              now: at, source: AlertSource.email, refresh: refresh);
+      expect(await count(now), 1);
+      expect(await count(now.add(const Duration(minutes: 5))), 1);
+      expect(fetches, 1);
+      await count(now.add(const Duration(minutes: 5)), refresh: true);
+      expect(fetches, 2);
+      await count(now.add(SmsService.emailCountFresh * 2));
+      expect(fetches, 3);
+    });
+
+    test('reads zero while email import is off', () async {
+      GmailService.enabled = false;
+      expect(await SmsService.pendingCount(now: now, source: AlertSource.email),
+          0);
+      expect(fetches, 0);
+    });
+
+    test('leaves out an email whose SMS was already imported', () async {
+      await DBService().insertExpense(Expense(
+          description: 'SWIGGY',
+          amount: 49900,
+          date: now.subtract(const Duration(hours: 1)),
+          category: 'Food',
+          paymentMode: 'UPI',
+          sourceRef: 'sms:vm-hdfcbk:1:abc'));
+      expect(await SmsService.pendingCount(now: now, source: AlertSource.email),
+          0);
+    });
+  });
+
+  test('the Gmail and SMS shortcuts show only while their import is on', () {
+    bool offered(String id, {bool sms = false, bool email = false}) =>
+        DashboardLayout.shortcutAvailable(id, sms: sms, email: email);
+    expect(offered(DashboardLayout.email), isFalse);
+    expect(offered(DashboardLayout.email, email: true), isTrue);
+    expect(offered(DashboardLayout.sms, email: true), isFalse);
+    expect(offered(DashboardLayout.cards), isTrue);
   });
 }

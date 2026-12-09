@@ -20,15 +20,15 @@ class WhatsNew {
   WhatsNew._();
 
   /// The release [items] describe, without the build number.
-  static const version = '1.57.0';
+  static const version = '1.58.0';
 
   static const items = [
-    WhatsNewItem(Icons.auto_fix_high, 'Auto-categorise rules',
-        'Tell the app once: "contains zomato → Food, #eatingout". SMS and CSV imports and new expenses are filed that way. More → Auto-categorise.'),
-    WhatsNewItem(Icons.history, 'Tidy up the past',
-        'A rule shows the past transactions it matches and can update them all at once, with Undo.'),
-    WhatsNewItem(Icons.lightbulb_outline, 'Rules from your fixes',
-        'Move a transaction to another category and the app offers to make it a rule.'),
+    WhatsNewItem(Icons.mail_outline, 'Import from Gmail',
+        'Bank alert emails go into the same review queue as SMS. Turn on Read Gmail for transactions in Settings; nothing is saved until you import it.'),
+    WhatsNewItem(Icons.content_copy, 'No double entries',
+        'With SMS and Gmail both on, a payment imported from one isn\'t offered again by the other. A bank alert and the shop\'s receipt become one row.'),
+    WhatsNewItem(Icons.dashboard_customize_outlined, 'Import Gmail shortcut',
+        'Add it to the home screen in More → Customise home. It shows how many new alert emails are waiting.'),
   ];
 
   static const _kSeen = 'whatsNewSeenVersion';

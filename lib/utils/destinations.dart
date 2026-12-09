@@ -73,6 +73,7 @@ class Destinations {
     DashboardLayout.investments: investments,
     DashboardLayout.cards: cards,
     DashboardLayout.sms: sms,
+    DashboardLayout.email: email,
     DashboardLayout.reports: reports,
     DashboardLayout.accounts: accounts,
     DashboardLayout.goals: goals,

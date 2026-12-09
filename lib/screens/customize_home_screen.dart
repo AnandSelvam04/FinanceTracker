@@ -121,8 +121,11 @@ class CustomizeHomeScreen extends StatelessWidget {
             runSpacing: 4,
             children: [
               for (final id in DashboardLayout.allShortcuts)
-                // Import SMS only does anything while SMS reading is on.
-                if (id != DashboardLayout.sms || settings.smsImportEnabled)
+                // Import SMS / Gmail only do anything while that reading is
+                // switched on.
+                if (DashboardLayout.shortcutAvailable(id,
+                    sms: settings.smsImportEnabled,
+                    email: settings.emailImportEnabled))
                   FilterChip(
                     label: Text(DashboardLayout.shortcutLabels[id]!),
                     selected: shortcuts.contains(id),

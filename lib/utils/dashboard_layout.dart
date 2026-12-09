@@ -57,6 +57,7 @@ class DashboardLayout {
   static const investments = 'investments';
   static const cards = 'cards';
   static const sms = 'sms';
+  static const email = 'email';
   static const reports = 'reports';
   static const accounts = 'accounts';
   static const goals = 'goals';
@@ -70,6 +71,7 @@ class DashboardLayout {
     investments,
     cards,
     sms,
+    email,
     reports,
     accounts,
     goals,
@@ -83,6 +85,7 @@ class DashboardLayout {
     investments: 'Investments',
     cards: 'Cards',
     sms: 'Import SMS',
+    email: 'Import Gmail',
     reports: 'Reports',
     accounts: 'Accounts',
     goals: 'Goals',
@@ -93,6 +96,17 @@ class DashboardLayout {
   };
 
   static const defaultShortcuts = [investments, cards, sms];
+
+  /// Whether shortcut [id] can be offered: Import SMS and Import Gmail only
+  /// while their reading is switched on, so neither leads to a screen that
+  /// can only report it is off.
+  static bool shortcutAvailable(String id,
+          {required bool sms, required bool email}) =>
+      switch (id) {
+        DashboardLayout.sms => sms,
+        DashboardLayout.email => email,
+        _ => true,
+      };
 
   /// As many as fit one row of a phone without their labels being cut.
   static const maxShortcuts = 4;

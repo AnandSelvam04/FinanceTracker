@@ -256,6 +256,7 @@ class SettingsProvider extends ChangeNotifier {
     _emailImportEnabled = value;
     // Mirrored like SMS import, so the service refuses to read mail when off.
     GmailService.enabled = value;
+    SmsService.clearEmailCount();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_kEmailImportEnabled, value);
     notifyListeners();

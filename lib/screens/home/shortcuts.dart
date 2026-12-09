@@ -3,8 +3,8 @@ part of '../home_screen.dart';
 /// Quick navigation shortcuts on the dashboard for destinations otherwise a
 /// couple of taps away under More. Which ones show, and in what order, is the
 /// user's choice (More → Customise home); Investments, Cards and Import SMS
-/// by default. Import SMS only shows while SMS reading is switched on, so
-/// the shortcut never leads to a screen that can only report it is off.
+/// by default. Import SMS and Import Gmail only show while that reading is
+/// switched on, so neither leads to a screen that can only report it is off.
 /// Everything stays listed under More as well; this is just a faster path.
 class _ShortcutsRow extends StatelessWidget {
   const _ShortcutsRow();
@@ -30,7 +30,9 @@ class _ShortcutsRow extends StatelessWidget {
     final settings = context.watch<SettingsProvider>();
     final ids = [
       for (final id in settings.homeShortcuts)
-        if (id != DashboardLayout.sms || settings.smsImportEnabled) id,
+        if (DashboardLayout.shortcutAvailable(id,
+            sms: settings.smsImportEnabled, email: settings.emailImportEnabled))
+          id,
     ];
     if (ids.isEmpty) return const SizedBox.shrink();
     // Four across leaves no room for an icon beside its label on a phone;
@@ -45,16 +47,19 @@ class _ShortcutsRow extends StatelessWidget {
             Expanded(
               child: id == DashboardLayout.sms
                   ? _SmsShortcut(compact: compact)
-                  : _ShortcutButton(
-                      icon: Destinations.shortcuts[id]!.icon,
-                      label: DashboardLayout.shortcutLabels[id]!,
-                      accent: Destinations.shortcuts[id]!.color,
-                      compact: compact,
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => _screens[id]!),
-                      ),
-                    ),
+                  : id == DashboardLayout.email
+                      ? _SmsShortcut(
+                          source: AlertSource.email, compact: compact)
+                      : _ShortcutButton(
+                          icon: Destinations.shortcuts[id]!.icon,
+                          label: DashboardLayout.shortcutLabels[id]!,
+                          accent: Destinations.shortcuts[id]!.color,
+                          compact: compact,
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(builder: (_) => _screens[id]!),
+                          ),
+                        ),
             ),
           ],
         ],
@@ -63,13 +68,16 @@ class _ShortcutsRow extends StatelessWidget {
   }
 }
 
-/// The Import SMS shortcut, badged with how many new bank alerts are waiting
-/// since the last review — so the queue announces itself instead of relying
-/// on the user remembering to open it. Recounted when the app comes back to
-/// the foreground and after returning from the review screen.
+/// The Import SMS (or Import Gmail) shortcut, badged with how many new bank
+/// alerts are waiting since the last review — so the queue announces itself
+/// instead of relying on the user remembering to open it. Recounted when the
+/// app comes back to the foreground and after returning from the review
+/// screen; the Gmail count is reused for a while in between (see
+/// [SmsService.pendingCount]).
 class _SmsShortcut extends StatefulWidget {
+  final AlertSource source;
   final bool compact;
-  const _SmsShortcut({this.compact = false});
+  const _SmsShortcut({this.source = AlertSource.sms, this.compact = false});
 
   @override
   State<_SmsShortcut> createState() => _SmsShortcutState();
@@ -92,25 +100,30 @@ class _SmsShortcutState extends State<_SmsShortcut> {
     super.dispose();
   }
 
-  Future<void> _refresh() async {
-    final count = await SmsService.pendingCount();
+  bool get _email => widget.source == AlertSource.email;
+
+  Future<void> _refresh({bool force = false}) async {
+    final count =
+        await SmsService.pendingCount(source: widget.source, refresh: force);
     if (mounted && count != _pending) setState(() => _pending = count);
   }
 
   @override
   Widget build(BuildContext context) {
+    final look = _email ? Destinations.email : Destinations.sms;
     return _ShortcutButton(
-      icon: Destinations.sms.icon,
-      label: 'Import SMS',
-      accent: Destinations.sms.color,
+      icon: look.icon,
+      label: _email ? 'Import Gmail' : 'Import SMS',
+      accent: look.color,
       badge: _pending,
       compact: widget.compact,
       onTap: () async {
         await Navigator.push(
           context,
-          MaterialPageRoute(builder: (context) => const SmsReviewScreen()),
+          MaterialPageRoute(
+              builder: (context) => SmsReviewScreen(source: widget.source)),
         );
-        await _refresh();
+        await _refresh(force: true);
       },
     );
   }
