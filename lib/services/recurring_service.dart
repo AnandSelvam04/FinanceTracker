@@ -88,10 +88,21 @@ class RecurringService {
           DateTime(today.year, today.month, today.day, 23, 59, 59);
       final db = DBService();
       final rules = await db.getRecurringRules();
+      final archived = {
+        for (final a in await db.getAccounts())
+          if (a.archived && a.id != null) a.id!,
+      };
       var posted = 0;
 
       for (final rule in rules) {
         if (!rule.enabled) continue;
+        // An archived (closed) account takes no new rows: pause its rules so
+        // they show as paused on the Recurring screen. Resuming one starts
+        // from the next due date, so nothing missed meanwhile is back-posted.
+        if (rule.accountId != null && archived.contains(rule.accountId)) {
+          await db.updateRecurringRule(rule.copyWith(enabled: false));
+          continue;
+        }
         // Never post past the rule's end date (inclusive of that whole day).
         final endLimit = rule.endDate == null
             ? endOfToday

@@ -12,12 +12,15 @@ import '../providers/recurring_provider.dart';
 import '../services/category_memory.dart';
 import '../services/category_rules.dart';
 import '../services/db_service.dart';
+import '../services/gmail_service.dart';
 import '../services/investment_merchants.dart';
 import '../services/recurring_detector.dart';
 import '../services/recurring_service.dart';
 import '../services/notification_service.dart';
+import '../services/sms_import.dart';
 import '../services/sms_service.dart';
 import '../utils/app_colors.dart';
+import '../utils/app_logger.dart';
 import '../utils/currency_format.dart';
 import '../utils/date_format.dart';
 import '../utils/db_constants.dart';
@@ -41,8 +44,12 @@ const String _kOther = 'Other';
 /// wrong balance. Dismissed messages are remembered (see
 /// [DBService.ignoreSourceRefs]) so a later scan does not offer them again —
 /// unless the user turns on "Show dismissed" to recover one.
+///
+/// The same queue reviews bank alert emails from Gmail when [source] is
+/// [AlertSource.email].
 class SmsReviewScreen extends StatefulWidget {
-  const SmsReviewScreen({super.key});
+  final AlertSource source;
+  const SmsReviewScreen({super.key, this.source = AlertSource.sms});
 
   @override
   State<SmsReviewScreen> createState() => _SmsReviewScreenState();
@@ -58,13 +65,21 @@ class _SmsReviewScreenState extends State<SmsReviewScreen>
   /// straight away instead of leaving the refusal on screen.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed || !_permissionDenied) return;
+    if (state != AppLifecycleState.resumed || !_permissionDenied || _email) {
+      return;
+    }
     unawaited(SmsService.hasPermission().then((granted) {
       if (granted && mounted && _permissionDenied && !_loading) {
         unawaited(_scan());
       }
     }));
   }
+
+  bool get _email => widget.source == AlertSource.email;
+
+  /// Why the last Gmail scan failed, in words for the user; null when it
+  /// didn't.
+  String? _error;
 
   List<SmsDraft> _drafts = [];
   bool _loading = true;
@@ -106,7 +121,7 @@ class _SmsReviewScreenState extends State<SmsReviewScreen>
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) => _scan());
     // The alerts caught as they arrived are all in the queue below.
-    unawaited(NotificationService.instance.cancelSmsCaptures());
+    if (!_email) unawaited(NotificationService.instance.cancelSmsCaptures());
   }
 
   @override
@@ -121,7 +136,7 @@ class _SmsReviewScreenState extends State<SmsReviewScreen>
         _scanCoversBacklog &&
         !_loading &&
         _drafts.isEmpty) {
-      unawaited(SmsService.markReviewedThrough(scannedAt));
+      unawaited(SmsService.markReviewedThrough(scannedAt, widget.source));
     }
     super.dispose();
   }
@@ -192,8 +207,25 @@ class _SmsReviewScreenState extends State<SmsReviewScreen>
       await accountProvider.fetchAccounts();
     }
 
-    final granted = await SmsService.requestPermission();
-    final blocked = granted ? false : await SmsService.isPermissionBlocked();
+    _error = null;
+    final bool granted;
+    try {
+      granted = _email
+          ? await GmailService.hasAccess()
+          : await SmsService.requestPermission();
+    } on GmailException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _permissionDenied = true;
+        _error = e.message;
+        _drafts = [];
+      });
+      return;
+    }
+    final blocked = granted || _email
+        ? false
+        : await SmsService.isPermissionBlocked();
     if (!mounted) return;
     if (!granted) {
       setState(() {
@@ -206,17 +238,30 @@ class _SmsReviewScreenState extends State<SmsReviewScreen>
     }
 
     final now = DateTime.now();
-    final reviewedThrough = await SmsService.reviewedThrough();
+    final reviewedThrough = await SmsService.reviewedThrough(widget.source);
     final backlogStart = SmsService.scanStartSince(reviewedThrough, now);
     _sinceReviewFrom = backlogStart;
     final range = _range;
-    final found = await SmsService.scan(
-      now: now,
-      window: range.window,
-      from: range.from,
-      to: range.to,
-      includeDismissed: _includeDismissed,
-    );
+    final List<ParsedSms> found;
+    try {
+      found = await SmsService.scan(
+        now: now,
+        window: range.window,
+        from: range.from,
+        to: range.to,
+        includeDismissed: _includeDismissed,
+        source: widget.source,
+      );
+    } on GmailException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _permissionDenied = false;
+        _error = e.message;
+        _drafts = [];
+      });
+      return;
+    }
     // Hand-entered rows near the scan window, so a message that duplicates one
     // can be flagged rather than silently recorded twice. Bounded to the
     // window the candidates can fall in (plus the duplicate tolerance either
@@ -406,6 +451,7 @@ class _SmsReviewScreenState extends State<SmsReviewScreen>
         investments: investmentDrafts,
         expenses: txDrafts.where((d) => d.canBeInvestment),
       );
+      await _saveCardNumbers(chosen, accountProvider);
       await accountProvider.refreshBalances();
       if (!mounted) return;
       setState(() => _drafts.removeWhere((d) => d.selected));
@@ -419,8 +465,9 @@ class _SmsReviewScreenState extends State<SmsReviewScreen>
                 '${chosen.length == 1 ? '' : 's'}.$ruleNote')),
       );
     } catch (e, st) {
-      messenger.showSnackBar(
-          SnackBar(content: Text(friendlyError("Couldn't import these messages", e, st))));
+      messenger.showSnackBar(SnackBar(
+          content:
+              Text(friendlyError("Couldn't import these messages", e, st))));
     } finally {
       if (mounted) setState(() => _importing = false);
     }
@@ -617,6 +664,73 @@ class _SmsReviewScreenState extends State<SmsReviewScreen>
     });
   }
 
+  /// Saves the card number an imported alert named on the account it went
+  /// to, when that account had none and no other account carries it, so the
+  /// account shows it and the card's later alerts match by number. A failure
+  /// here never undoes the import.
+  Future<void> _saveCardNumbers(
+      List<SmsDraft> imported, AccountProvider provider) async {
+    final saved = <int>{};
+    for (final d in imported) {
+      final digits = d.parsed.last4;
+      final id = d.accountId;
+      if (id == null || digits == null || digits.length != 4) continue;
+      if (d.sameLast4Count != 0 || saved.contains(id)) continue;
+      final account = provider.accountById(id);
+      if (account == null || account.last4 != null) continue;
+      if (provider.accounts.any((a) => a.last4 == digits)) continue;
+      try {
+        await provider.updateAccount(account.copyWith(last4: digits));
+        saved.add(id);
+      } catch (e, s) {
+        AppLogger.error('Saving the card number from an SMS failed', e, s);
+      }
+    }
+  }
+
+  /// The user picked [accountId] for a message naming a card number that no
+  /// account carries ("None of your accounts ends in ••6003"). When the
+  /// account has no number of its own, the number is saved on it, so the
+  /// next alert from that card fills itself in. The other rows in the queue
+  /// naming the same number are filled at once.
+  Future<void> _rememberLast4(SmsDraft draft, int? accountId) async {
+    final digits = draft.parsed.last4;
+    if (accountId == null || digits == null || digits.length != 4) return;
+    if (draft.sameLast4Count != 0) return;
+    final provider = context.read<AccountProvider>();
+    final account = provider.accountById(accountId);
+    if (account == null || account.last4 != null) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await provider.updateAccount(account.copyWith(last4: digits));
+    } catch (e, s) {
+      AppLogger.error('Saving the card number from an SMS failed', e, s);
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      for (final d in _drafts) {
+        if (d.accountId == null &&
+            d.sameLast4Count == 0 &&
+            d.parsed.last4 == digits) {
+          d.accountId = accountId;
+        }
+      }
+    });
+    messenger.showSnackBar(SnackBar(
+      content: Text('Saved ••$digits on ${account.name}. Its alerts will '
+          'pick it from now on.'),
+      action: SnackBarAction(
+        label: 'Undo',
+        onPressed: () {
+          final current = provider.accountById(accountId);
+          if (current == null || current.last4 != digits) return;
+          unawaited(provider.updateAccount(current.copyWith(clearLast4: true)));
+        },
+      ),
+    ));
+  }
+
   Future<void> _showRawMessage(SmsDraft draft) async {
     await showDialog(
       context: context,
@@ -633,13 +747,43 @@ class _SmsReviewScreenState extends State<SmsReviewScreen>
     );
   }
 
+  /// Takes back this app's Gmail access, after asking, and leaves the queue.
+  Future<void> _disconnectGmail() async {
+    final account = await GmailService.accountEmail();
+    if (!mounted) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Disconnect Gmail?'),
+        content: Text('Finance Tracker will stop reading '
+            '${account ?? 'your Gmail'}. Transactions already imported stay. '
+            'The next Gmail import asks for access again, and can use a '
+            'different account.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel')),
+          TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Disconnect')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await GmailService.disconnect();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('Gmail disconnected.')));
+    Navigator.pop(context);
+  }
+
   @override
   Widget build(BuildContext context) {
     final selectedCount = _selected.length;
     final busy = _loading || _importing;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Import from SMS'),
+        title: Text(_email ? 'Import from Gmail' : 'Import from SMS'),
         actions: [
           PopupMenuButton<_ScanSpan>(
             icon: const Icon(Icons.date_range),
@@ -656,7 +800,7 @@ class _SmsReviewScreenState extends State<SmsReviewScreen>
           ),
           IconButton(
             icon: const Icon(Icons.refresh),
-            tooltip: 'Rescan inbox',
+            tooltip: _email ? 'Rescan Gmail' : 'Rescan inbox',
             onPressed: busy ? null : _scan,
           ),
           // Show dismissed lives in the menu: with four icons in the bar the
@@ -667,6 +811,8 @@ class _SmsReviewScreenState extends State<SmsReviewScreen>
             onSelected: (v) {
               if (v == 'ignored') {
                 unawaited(_manageIgnoredMerchants());
+              } else if (v == 'disconnect') {
+                unawaited(_disconnectGmail());
               } else {
                 setState(() => _includeDismissed = !_includeDismissed);
                 unawaited(_scan());
@@ -679,6 +825,9 @@ class _SmsReviewScreenState extends State<SmsReviewScreen>
                   child: const Text('Show dismissed messages')),
               const PopupMenuItem(
                   value: 'ignored', child: Text('Ignored merchants…')),
+              if (_email)
+                const PopupMenuItem(
+                    value: 'disconnect', child: Text('Disconnect Gmail')),
             ],
           ),
         ],
@@ -687,6 +836,8 @@ class _SmsReviewScreenState extends State<SmsReviewScreen>
           ? const Center(child: CircularProgressIndicator())
           : _drafts.isEmpty
               ? _EmptyState(
+                  source: widget.source,
+                  error: _error,
                   permissionDenied: _permissionDenied,
                   permissionBlocked: _permissionBlocked,
                   rangeLabel: _range.label,
@@ -728,6 +879,8 @@ class _SmsReviewScreenState extends State<SmsReviewScreen>
                           onShowRaw: () => _showRawMessage(_drafts[i]),
                           dismissedEarlier: _dismissedRefs
                               .contains(_drafts[i].parsed.sourceRef),
+                          onSourcePicked: (id) =>
+                              unawaited(_rememberLast4(_drafts[i], id)),
                         ),
                       ),
                     ),

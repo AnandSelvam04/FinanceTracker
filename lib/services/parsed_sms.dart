@@ -127,6 +127,7 @@ class ParsedSms {
     String? type,
     String? description,
     String? toLast4,
+    String? sourceRef,
     List<String>? alsoCoversRefs,
   }) =>
       ParsedSms(
@@ -139,7 +140,7 @@ class ParsedSms {
         date: date,
         sender: sender,
         body: body,
-        sourceRef: sourceRef,
+        sourceRef: sourceRef ?? this.sourceRef,
         alsoCoversRefs: alsoCoversRefs ?? this.alsoCoversRefs,
         paymentMode: paymentMode,
         isRefund: isRefund,
@@ -156,9 +157,21 @@ class ParsedSms {
   /// A message that names no account number at all — Scapia's "Your txn of
   /// ₹128.00 at Zepto on your Scapia Federal Visa credit card …" — is matched
   /// by name instead: see [_accountByName].
+  ///
+  /// A number that no account carries — the card was added without its last
+  /// four digits — falls back to the name too, among the accounts with no
+  /// number saved: "ICICI Bank Credit Card XX6003 …" then goes to the one
+  /// "ICICI" card. An account saved with a different number is never picked
+  /// that way, since the message is about some other card.
   Account? matchAccount(List<Account> accounts) {
     if (last4 == null && toLast4 == null) return _accountByName(accounts);
-    return _accountFor(last4, accounts);
+    final byNumber = _accountFor(last4, accounts);
+    if (byNumber != null || last4 == null) return byNumber;
+    if (accountsWithLast4(accounts) > 0) return null;
+    return _accountByName([
+      for (final a in accounts)
+        if (a.last4 == null) a
+    ]);
   }
 
   /// Words in an account's name that say nothing about which account it is.

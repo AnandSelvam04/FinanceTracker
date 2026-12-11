@@ -18,7 +18,19 @@ import 'category_rules.dart';
 import 'investment_merchants.dart';
 import 'merchant_categories.dart';
 import 'card_limit_readings.dart';
+import 'gmail_service.dart';
 import 'sms_import.dart';
+
+/// Where a review queue's alerts come from: the phone's SMS inbox, or bank
+/// alert emails in Gmail ([GmailService]). Both go through the same parser
+/// and review; each keeps its own "reviewed through" mark.
+enum AlertSource {
+  sms,
+  email;
+
+  String get _reviewedKey =>
+      this == sms ? 'smsReviewedThrough' : 'emailReviewedThrough';
+}
 
 /// Reads the device SMS inbox and hands each message to [SmsImport].
 ///
@@ -46,7 +58,6 @@ class SmsService {
   /// dismissed is filtered out anyway, so the overlap costs nothing.
   static const _reviewOverlap = Duration(days: 1);
 
-  static const _kReviewedThrough = 'smsReviewedThrough';
   static const _kIgnoredMerchants = 'smsIgnoredMerchants';
   static const _kInvestmentMerchants = 'smsInvestmentMerchants';
 
@@ -69,10 +80,11 @@ class SmsService {
   /// Recorded only once every found message has been imported or dismissed:
   /// moving it forward on every scan would skip messages the user looked at
   /// but left for later.
-  static Future<DateTime?> reviewedThrough() async {
+  static Future<DateTime?> reviewedThrough(
+      [AlertSource source = AlertSource.sms]) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final ms = prefs.getInt(_kReviewedThrough);
+      final ms = prefs.getInt(source._reviewedKey);
       return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
     } catch (e, s) {
       AppLogger.error('Reading the SMS review mark failed', e, s);
@@ -82,13 +94,14 @@ class SmsService {
 
   /// Records that every message up to [at] has been dealt with. Never moves the
   /// mark backwards, so a narrow custom-range scan can't undo a wider one.
-  static Future<void> markReviewedThrough(DateTime at) async {
+  static Future<void> markReviewedThrough(DateTime at,
+      [AlertSource source = AlertSource.sms]) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final current = prefs.getInt(_kReviewedThrough);
+      final current = prefs.getInt(source._reviewedKey);
       final ms = at.millisecondsSinceEpoch;
       if (current != null && current >= ms) return;
-      await prefs.setInt(_kReviewedThrough, ms);
+      await prefs.setInt(source._reviewedKey, ms);
     } catch (e, s) {
       AppLogger.error('Saving the SMS review mark failed', e, s);
     }
@@ -309,17 +322,29 @@ class SmsService {
   /// older messages. Pass [includeDismissed] to surface messages the user
   /// rejected earlier (and those from ignored merchants), so a wrongly
   /// dismissed one can be recovered.
+  ///
+  /// With [source] set to [AlertSource.email] the alerts are read from Gmail
+  /// instead, which throws [GmailException] when it can't be reached.
   static Future<List<ParsedSms>> scan({
     Duration window = defaultWindow,
     DateTime? now,
     DateTime? from,
     DateTime? to,
     bool includeDismissed = false,
+    AlertSource source = AlertSource.sms,
   }) async {
+    final email = source == AlertSource.email;
     // Checked here as well as at the permission gate, so no code path can read
     // the inbox while the setting is off.
-    if (!isSupported || !enabled) return const [];
+    if (email
+        ? (!GmailService.isSupported || !GmailService.enabled)
+        : (!isSupported || !enabled)) {
+      return const [];
+    }
     final lower = from ?? (now ?? DateTime.now()).subtract(window);
+    final messages = email
+        ? await GmailService.fetch(since: lower, to: to)
+        : await _inbox(since: lower);
     final seen =
         await DBService().existingSourceRefs(includeIgnored: !includeDismissed);
     final ignored =
@@ -328,7 +353,7 @@ class SmsService {
     final parsed = <ParsedSms>[];
     final readings = <LimitReading>[];
     final pointReadings = <LimitReading>[];
-    for (final sms in await _inbox(since: lower)) {
+    for (final sms in messages) {
       if (sms.receivedAt.isBefore(lower)) continue;
       if (to != null && sms.receivedAt.isAfter(to)) continue;
       if (SmsImport.isNonBankSender(sms.sender)) continue;
@@ -339,11 +364,15 @@ class SmsService {
       if (reading != null) readings.add(reading);
       final points = CardLimitReadings.pointsFromSms(sms.body, sms.receivedAt);
       if (points != null) pointReadings.add(points);
-      final candidate = SmsImport.parse(
+      var candidate = SmsImport.parse(
         sender: sms.sender,
         body: sms.body,
         receivedAt: sms.receivedAt,
       );
+      final ref = sms.ref;
+      if (candidate != null && ref != null) {
+        candidate = candidate.copyWith(sourceRef: ref);
+      }
       if (candidate == null || seen.contains(candidate.sourceRef)) continue;
       if (isIgnored(candidate, ignored)) continue;
       parsed.add(candidate);
@@ -352,9 +381,88 @@ class SmsService {
     await CardLimitReadings.points.record(pointReadings);
     // Pair up the two alerts one movement produces before sorting, so a card
     // payment shows as a single transfer rather than a debit and a credit.
-    final collapsed = SmsMatching.collapseTransferPairs(parsed)
+    // An email can also repeat itself: the bank's alert and the merchant's
+    // receipt for one purchase.
+    final collapsed = SmsMatching.collapseTransferPairs(
+        email ? SmsMatching.collapseEchoes(parsed) : parsed)
       ..sort((a, b) => b.date.compareTo(a.date));
-    return collapsed;
+    final upper = to ?? now ?? DateTime.now();
+    final unimported =
+        await _withoutOtherSourceEchoes(collapsed, from: lower, to: upper);
+    if (!email) return unimported;
+    return _withoutSmsEchoes(unimported, from: lower, to: upper);
+  }
+
+  /// [emails] without the ones whose payment the phone also has an SMS for.
+  ///
+  /// With both imports on, a payment waiting in both queues would be offered
+  /// twice — and imported twice, by someone who works through one queue and
+  /// then the other. The SMS is the one kept: it arrives first, and its
+  /// queue already handles it. Any SMS counts, whatever became of it: one
+  /// waiting shows in the SMS queue, one imported is in the ledger, and one
+  /// dismissed was a payment the user turned down. Only the phone's inbox is
+  /// read for this, never Gmail again, and only while SMS import is on and
+  /// allowed. Each SMS hides at most one email.
+  static Future<List<ParsedSms>> _withoutSmsEchoes(List<ParsedSms> emails,
+      {required DateTime from, required DateTime to}) async {
+    if (emails.isEmpty || !isSupported || !enabled) return emails;
+    // An echo can be a day either side of the scanned span.
+    const slack = Duration(days: 1);
+    final start = from.subtract(slack);
+    final end = to.add(slack);
+    final sms = <ParsedSms>[];
+    for (final m in await _inbox(since: start)) {
+      if (m.receivedAt.isBefore(start) || m.receivedAt.isAfter(end)) continue;
+      if (SmsImport.isNonBankSender(m.sender)) continue;
+      final parsed = SmsImport.parse(
+          sender: m.sender, body: m.body, receivedAt: m.receivedAt);
+      if (parsed != null) sms.add(parsed);
+    }
+    if (sms.isEmpty) return emails;
+    final used = <int>{};
+    final kept = <ParsedSms>[];
+    for (final e in emails) {
+      var echoed = false;
+      for (var i = 0; i < sms.length; i++) {
+        if (used.contains(i) || !SmsMatching.isEcho(sms[i], e)) continue;
+        used.add(i);
+        echoed = true;
+        break;
+      }
+      if (!echoed) kept.add(e);
+    }
+    return kept;
+  }
+
+  /// [found] without the alerts whose payment was already imported from the
+  /// other kind of alert (see [SmsMatching.importedFromOtherSource]). With
+  /// SMS and email import both on, every payment arrives both ways; done
+  /// here so the review queue and the dashboard badge agree.
+  static Future<List<ParsedSms>> _withoutOtherSourceEchoes(
+      List<ParsedSms> found,
+      {required DateTime from,
+      required DateTime to}) async {
+    if (found.isEmpty) return found;
+    final db = DBService();
+    final existing = (await db.getExpensesByDateRange(
+            from.subtract(const Duration(days: 2)),
+            to.add(const Duration(days: 2))))
+        .where((e) => SmsImport.isSmsSourceRef(e.sourceRef))
+        .toList();
+    if (existing.isEmpty) return found;
+    final accounts = [
+      for (final a in await db.getAccounts())
+        if (!a.archived) a
+    ];
+    final claimed = <Object>{};
+    return [
+      for (final p in found)
+        if (SmsMatching.importedFromOtherSource(
+                p, p.matchAccount(accounts)?.id, existing,
+                claimed: claimed) ==
+            null)
+          p
+    ];
   }
 
   /// How many new transaction alerts are waiting since the last review, for
@@ -362,13 +470,50 @@ class SmsService {
   /// or the permission hasn't been granted: this never asks for it (a refused
   /// inbox read is caught in [_inbox] and reads as empty), so opening the
   /// dashboard can't pop a permission dialog.
-  static Future<int> pendingCount({DateTime? now}) async {
-    if (!isSupported || !enabled) return 0;
+  ///
+  /// For [AlertSource.email] the count needs Gmail, so it is kept for
+  /// [emailCountFresh] rather than refetched on every visit to the dashboard
+  /// (pass [refresh] after a review to recount at once). It never asks for
+  /// access, and reads as zero when Gmail can't be reached.
+  static Future<int> pendingCount({
+    DateTime? now,
+    AlertSource source = AlertSource.sms,
+    bool refresh = false,
+  }) async {
     final at = now ?? DateTime.now();
+    if (source == AlertSource.email) {
+      if (!GmailService.isSupported || !GmailService.enabled) return 0;
+      final cached = _emailCount;
+      if (!refresh &&
+          cached != null &&
+          at.difference(cached.at).abs() < emailCountFresh) {
+        return cached.count;
+      }
+      try {
+        final found = await scan(
+            now: at,
+            from: scanStartSince(await reviewedThrough(source), at),
+            source: source);
+        _emailCount = (count: found.length, at: at);
+        return found.length;
+      } on GmailException catch (e) {
+        AppLogger.error('Counting new Gmail alerts failed', e);
+        return 0;
+      }
+    }
+    if (!isSupported || !enabled) return 0;
     final found =
         await scan(now: at, from: scanStartSince(await reviewedThrough(), at));
     return found.length;
   }
+
+  /// How long a count of new Gmail alerts is reused for the badge.
+  static const emailCountFresh = Duration(minutes: 15);
+
+  static ({int count, DateTime at})? _emailCount;
+
+  /// Forgets the cached Gmail count, so the next [pendingCount] fetches.
+  static void clearEmailCount() => _emailCount = null;
 
   /// Reads raw inbox rows, translating the plugin's message type into
   /// [RawSms] so nothing above this line depends on the plugin's classes.
@@ -415,10 +560,15 @@ class RawSms {
   final String body;
   final DateTime receivedAt;
 
+  /// The stored id to use instead of one worked out from the message, for an
+  /// alert whose source has stable ids of its own (a Gmail message).
+  final String? ref;
+
   const RawSms({
     required this.sender,
     required this.body,
     required this.receivedAt,
+    this.ref,
   });
 }
 

@@ -1,6 +1,7 @@
 import '../models/expense.dart';
 import '../utils/db_constants.dart';
 import 'category_memory.dart';
+import 'email_alerts.dart';
 import 'sms_import.dart';
 
 /// Matching parsed alerts against each other and against the ledger: folding
@@ -161,6 +162,100 @@ class SmsMatching {
     }
     if (best != null) claimed?.add(_claimKey(best));
     return best;
+  }
+
+  /// Whether [a] and [b] tell of the same payment twice: a bank's SMS and its
+  /// email, or a bank's alert and the merchant's own receipt.
+  ///
+  /// Same amount, direction and currency within [window]. When both name an
+  /// account it must be the same one; when either doesn't, the merchant must
+  /// match instead, so an unrelated purchase of the same amount that day
+  /// isn't taken for an echo.
+  static bool isEcho(ParsedSms a, ParsedSms b,
+      {Duration window = const Duration(days: 1)}) {
+    if (a.sourceRef == b.sourceRef) return false;
+    if (a.amount != b.amount ||
+        a.type != b.type ||
+        a.currency != b.currency ||
+        a.isRefund != b.isRefund) {
+      return false;
+    }
+    if (a.date.difference(b.date).abs() > window) return false;
+    if (a.last4 != null && b.last4 != null) {
+      return SmsImport.sameAccountRef(a.last4, b.last4);
+    }
+    return sameMerchantName(a.description, b.description);
+  }
+
+  /// Folds alerts read from email that repeat each other into one row.
+  ///
+  /// A card purchase can arrive as the bank's alert and the merchant's
+  /// receipt. Only alerts from different senders are folded — two same-amount
+  /// alerts from one bank are two purchases — and the survivor is the one
+  /// naming an account, carrying the other's ref so a rescan does not offer
+  /// it again.
+  static List<ParsedSms> collapseEchoes(List<ParsedSms> items) {
+    final result = List<ParsedSms>.from(items);
+    final dropped = <int>{};
+    for (var i = 0; i < result.length; i++) {
+      if (dropped.contains(i)) continue;
+      for (var j = i + 1; j < result.length; j++) {
+        if (dropped.contains(j)) continue;
+        final a = result[i];
+        final b = result[j];
+        if (a.sender == b.sender || a.isTransfer || b.isTransfer) continue;
+        if (!isEcho(a, b)) continue;
+        final keepJ = a.last4 == null && b.last4 != null;
+        final keep = keepJ ? j : i;
+        final drop = keepJ ? i : j;
+        result[keep] = result[keep].copyWith(alsoCoversRefs: [
+          ...result[keep].alsoCoversRefs,
+          result[drop].sourceRef,
+          ...result[drop].alsoCoversRefs,
+        ]);
+        dropped.add(drop);
+        if (drop == i) break;
+      }
+    }
+    return [
+      for (var i = 0; i < result.length; i++)
+        if (!dropped.contains(i)) result[i]
+    ];
+  }
+
+  /// A transaction already imported from the *other* kind of alert — the SMS
+  /// when [parsed] came from an email, or the email when it came by SMS —
+  /// that records the same payment, or null when there is none.
+  ///
+  /// With SMS and email import both on, every payment arrives twice; this is
+  /// what keeps the second from being offered once the first is imported.
+  /// [claimed] holds rows already matched in the same scan, so one imported
+  /// row hides at most one alert.
+  static Expense? importedFromOtherSource(
+    ParsedSms parsed,
+    int? accountId,
+    List<Expense> existing, {
+    Duration window = const Duration(days: 1),
+    Set<Object>? claimed,
+  }) {
+    final fromEmail = EmailAlerts.isEmailRef(parsed.sourceRef);
+    final wanted = parsed.signedAmount;
+    final type = parsed.recordedType;
+    for (final e in existing) {
+      final ref = e.sourceRef;
+      if (!SmsImport.isSmsSourceRef(ref)) continue;
+      if (EmailAlerts.isEmailRef(ref) == fromEmail) continue;
+      if (e.amount != wanted || e.type != type) continue;
+      if (e.date.difference(parsed.date).abs() > window) continue;
+      if (accountId != null && e.accountId != null) {
+        if (e.accountId != accountId) continue;
+      } else if (!sameMerchantName(e.description, parsed.description)) {
+        continue;
+      }
+      if (claimed != null && !claimed.add(_claimKey(e))) continue;
+      return e;
+    }
+    return null;
   }
 
   static Object _claimKey(Expense e) => e.id ?? e;

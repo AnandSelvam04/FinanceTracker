@@ -7,16 +7,11 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:google_sign_in/google_sign_in.dart';
-import 'package:google_sign_in_platform_interface/google_sign_in_platform_interface.dart'
-    show
-        AuthorizationRequestDetails,
-        ClientAuthorizationTokensForScopesParameters,
-        GoogleSignInPlatform;
 import 'package:googleapis/drive/v3.dart' as drive;
-import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../utils/app_logger.dart';
+import '../google_auth.dart';
 import 'backup_errors.dart';
 
 /// Permission to use Drive, and the backup file kept there.
@@ -43,18 +38,6 @@ class DriveStore {
 
   static const _kAccountEmail = 'drive_account_email';
 
-  static Future<void>? _initialized;
-
-  /// [GoogleSignIn.initialize] must run exactly once before any other call.
-  static Future<void> _ensureInitialized() =>
-      _initialized ??= GoogleSignIn.instance
-          .initialize()
-          .catchError((Object e, StackTrace s) {
-        // Let a later call try again rather than fail for the app's lifetime.
-        _initialized = null;
-        Error.throwWithStackTrace(e, s);
-      });
-
   /// An access token for [scopes], or null when none can be had without
   /// [prompt]ing.
   ///
@@ -65,19 +48,9 @@ class DriveStore {
   /// app-facing API only takes an email from a signed-in account, which this
   /// app never has, so this goes to the platform interface directly.
   static Future<String?> _token({required bool prompt}) async {
-    await _ensureInitialized();
     final email =
         (await SharedPreferences.getInstance()).getString(_kAccountEmail);
-    final tokens = await GoogleSignInPlatform.instance
-        .clientAuthorizationTokensForScopes(
-            ClientAuthorizationTokensForScopesParameters(
-                request: AuthorizationRequestDetails(
-      scopes: scopes,
-      userId: null,
-      email: email,
-      promptIfUnauthorized: prompt,
-    )));
-    return tokens?.accessToken;
+    return GoogleAuth.token(scopes, email: email, prompt: prompt);
   }
 
   /// Remembers which account [api] works as, the first time it is known.
@@ -154,19 +127,7 @@ class DriveStore {
   Future<void> disconnect() async {
     try {
       final token = await _token(prompt: false);
-      if (token != null) {
-        final response = await http.post(
-          Uri.parse('https://oauth2.googleapis.com/revoke'),
-          headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-          body: {'token': token},
-        );
-        if (response.statusCode != 200) {
-          AppLogger.error(
-              'Revoking Drive access answered ${response.statusCode}');
-        }
-        await GoogleSignIn.instance.authorizationClient
-            .clearAuthorizationToken(accessToken: token);
-      }
+      if (token != null) await GoogleAuth.revoke(token);
       await GoogleSignIn.instance.signOut();
     } catch (e) {
       AppLogger.error('Disconnecting from Drive failed', e);
@@ -179,7 +140,7 @@ class DriveStore {
   }
 
   static drive.DriveApi _clientFor(String accessToken) =>
-      drive.DriveApi(_AuthClient({'Authorization': 'Bearer $accessToken'}));
+      drive.DriveApi(GoogleAuth.clientFor(accessToken));
 
   /// Translates a Google failure into a message the user can act on.
   ///
@@ -287,15 +248,4 @@ class DriveStore {
     await sink.flush();
     await sink.close();
   }
-}
-
-class _AuthClient extends http.BaseClient {
-  final Map<String, String> _headers;
-  final http.Client _client = http.Client();
-
-  _AuthClient(this._headers);
-
-  @override
-  Future<http.StreamedResponse> send(http.BaseRequest request) =>
-      _client.send(request..headers.addAll(_headers));
 }
