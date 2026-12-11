@@ -4,6 +4,7 @@ import 'package:finance_tracker/providers/settings_provider.dart';
 import 'package:finance_tracker/services/email_alerts.dart';
 import 'package:finance_tracker/services/sms_import.dart';
 import 'package:finance_tracker/services/sms_service.dart';
+import 'package:finance_tracker/utils/currency_format.dart';
 import 'package:finance_tracker/utils/db_constants.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -111,6 +112,59 @@ void main() {
         SmsService.ignoredMerchantsKey: [1, 2],
       });
       expect(await SmsService.ignoredMerchants(), isEmpty);
+    });
+  });
+
+  group('payee after a UPI handle', () {
+    test("HDFC's name after the handle is preferred", () {
+      final p = parse('Rs.499.00 has been debited from account **4821 to VPA '
+          'swiggy.stores@axb SWIGGY on 08-12-26.')!;
+      expect(p.description, 'SWIGGY');
+    });
+
+    test('a two-word name is kept whole', () {
+      final p = parse('Rs.120.00 debited from A/c XX4821 to VPA '
+          'rajesh.k@okaxis RAJESH KUMAR on 08-12-26.')!;
+      expect(p.description, 'RAJESH KUMAR');
+    });
+
+    test('with no name after it, the handle is the payee', () {
+      expect(
+          parse('Rs.450.00 debited from A/c XX3344 to VPA uber@axisbank on '
+                  '08-12-26. UPI Ref 634512340000')!
+              .description,
+          'uber@axisbank');
+      expect(
+          parse('Rs.60.00 debited from A/c XX4821 to VPA chai@ybl. Not you? '
+                  'Call 18002586161')!
+              .description,
+          'chai@ybl');
+    });
+
+    test('a reference after the handle is not taken for a name', () {
+      expect(
+          parse('Rs.60.00 debited from A/c XX4821 to VPA chai@ybl Ref '
+                  '634512341234 on 08-12-26')!
+              .description,
+          'chai@ybl');
+    });
+  });
+
+  group('amount fields', () {
+    test('take a currency sign pasted in with the figure', () {
+      expect(parseMinor('₹500+20'), 52000);
+      expect(parseMinor('Rs. 1,250'), 125000);
+      expect(parseMinor('INR 499'), 49900);
+      expect(parseMinor(r'$12.99'), 1299);
+      expect(parseMinor('rs.200*2'), 40000);
+    });
+
+    test('refuse what is not a plain figure or a sum', () {
+      expect(parseMinor('1e3'), isNull);
+      expect(parseMinor('NaN'), isNull);
+      expect(parseMinor('Infinity'), isNull);
+      expect(parseMinor('.5'), 50);
+      expect(parseMinor('12.'), 1200);
     });
   });
 }

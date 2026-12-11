@@ -20,15 +20,17 @@ class WhatsNew {
   WhatsNew._();
 
   /// The release [items] describe, without the build number.
-  static const version = '1.60.0';
+  static const version = '1.60.1';
 
   static const items = [
-    WhatsNewItem(Icons.mail_outline, 'Import from Gmail',
-        'Bank alert emails go into the same review queue as SMS. Turn on Read Gmail for transactions in Settings; nothing is saved until you import it.'),
-    WhatsNewItem(Icons.content_copy, 'No double entries',
-        'With SMS and Gmail both on, a payment imported from one isn\'t offered again by the other. A bank alert and the shop\'s receipt become one row.'),
-    WhatsNewItem(Icons.dashboard_customize_outlined, 'Import Gmail shortcut',
-        'Add it to the home screen in More → Customise home. It shows how many new alert emails are waiting.'),
+    WhatsNewItem(Icons.sms_outlined, 'Bank alerts read more accurately',
+        'A card spend that mentions your available credit limit is no longer counted as income, SBI Card\'s "Thank you for using your card" alerts are picked up, and setting up a UPI autopay is no longer counted as a payment.'),
+    WhatsNewItem(Icons.badge_outlined, 'Names instead of UPI IDs',
+        'When an alert gives both, the payee\'s name is shown ("SWIGGY" rather than "swiggy.stores@axb"). Amount fields also accept a pasted ₹ or Rs.'),
+    WhatsNewItem(Icons.backup_outlined, 'Backups keep more',
+        'Budget rollover, ignored SMS merchants and merchants you file as investments now come back when you restore.'),
+    WhatsNewItem(Icons.speed, 'Faster Gmail import',
+        'Emails already imported or dismissed are skipped, and the rest are downloaded several at a time.'),
   ];
 
   static const _kSeen = 'whatsNewSeenVersion';

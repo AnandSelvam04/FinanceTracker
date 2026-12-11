@@ -50,7 +50,12 @@ double minorToMajor(int minor) => minor / 100;
 /// [evaluateAmountExpression]), so every amount field doubles as a
 /// calculator.
 double? parseMajor(String input) {
-  final plain = double.tryParse(input.trim().replaceAll(RegExp(r'[,\s]'), ''));
+  final digits = withoutCurrency(input).trim().replaceAll(RegExp(r'[,\s]'), '');
+  // Only plain figures: double.tryParse would also take "1e3", "NaN" and
+  // "Infinity".
+  final plain = RegExp(r'^-?(?:\d+\.?\d*|\.\d+)$').hasMatch(digits)
+      ? double.tryParse(digits)
+      : null;
   if (plain != null || !isAmountExpression(input)) return plain;
   return evaluateAmountExpression(input);
 }

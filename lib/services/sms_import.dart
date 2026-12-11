@@ -352,6 +352,16 @@ class SmsImport {
       r'\b(?:vpa|upi(?:/| id)?)\s*:?\s*([\w.\-]{2,}@[a-z]{2,})',
       caseSensitive: false);
 
+  /// A payee's name straight after a labelled UPI handle, up to " on", a
+  /// clause break or the end: "swiggy.stores@axb SWIGGY on 08-12-26".
+  static final _nameAfterVpa = RegExp(
+      r"\s+([A-Za-z][A-Za-z&.' ]{1,40}?)(?=\s+on\b|\s*[.,;](?:\s|$)|\s*$)");
+
+  /// Words that can follow a handle without being anyone's name.
+  static final _notAName = RegExp(
+      r'^(?:on|ref|refno|upi|via|for|from|to|at|by|and|with|not|txn|is|was|has)\b',
+      caseSensitive: false);
+
   /// A bare UPI handle with no "UPI:"/"VPA:" label in front of it, e.g. the
   /// "At q233098266@ybl" in an HDFC card+UPI alert. Distinguished from an email
   /// address by requiring the part after '@' to be letters only and not be
@@ -660,7 +670,20 @@ class SmsImport {
   /// sent, for the two shapes where a line break ends the name.
   static String? _merchantOf(String text, String body, {required bool debit}) {
     final vpa = _vpa.firstMatch(text);
-    if (vpa != null) return vpa.group(1);
+    if (vpa != null) {
+      // HDFC's emails give the name after the handle: "to VPA
+      // swiggy.stores@axb SWIGGY on 08-12-26". The name is what the user
+      // recognises.
+      final named = _nameAfterVpa.matchAsPrefix(text, vpa.end)?.group(1);
+      final name = named?.trim();
+      if (name != null &&
+          _isPayeeName(name) &&
+          !_footerWord.hasMatch(name) &&
+          !_notAName.hasMatch(name)) {
+        return name;
+      }
+      return vpa.group(1);
+    }
 
     // A bare UPI handle ("At q@ybl") is a reliable payee even without a label,
     // and is preferred over the generic word run below — which can otherwise
