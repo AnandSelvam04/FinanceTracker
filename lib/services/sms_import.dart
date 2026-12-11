@@ -21,7 +21,7 @@ class SmsImport {
 
   /// Wording that means money left the account.
   static final _debitWords = RegExp(
-      r'\b(debited|debit|spent|withdrawn|withdrawal|paid|payment of|purchase|deducted|charged|transferred|sent)\b');
+      r'\b(debited|debit|spent|withdrawn|withdrawal|paid|payment of|purchase|deducted|charged|transferred|sent|used\s+for|thank\s+you\s+for\s+using)\b');
 
   /// Wording that means money arrived.
   static final _creditWords = RegExp(
@@ -74,7 +74,14 @@ class SmsImport {
       r'\b(otp|one[ -]?time password|password|verification code|will be (?:auto[- ]?)?(?:debited|deducted|charged|credited|reversed|refunded)|has been requested|requesting|request for|due on|minimum amount due|statement is ready|e-?statement|apply now|click here|pre-?approved|dear customer,? your bal)\b'
       // A credit limit being raised quotes a figure and the word "credit",
       // and was read as that much income.
-      r'|\blimit\b[^.]{0,40}\b(?:increased|enhanced|revised|upgraded|raised)\b');
+      r'|\blimit\b[^.]{0,40}\b(?:increased|enhanced|revised|upgraded|raised)\b'
+      // Setting up a UPI autopay mandate quotes the amount of debits still to
+      // come ("mandate of Rs.199 has been successfully created … Debit will
+      // be on 10-12-26"). Nothing has left the account yet; the debits
+      // themselves send alerts of their own.
+      r'|\b(?:mandate|autopay|auto[- ]pay|standing\s+instruction|e-?mandate)\b[^.]{0,60}'
+      r'\b(?:created|registered|set\s*up|setup|activated|approved)\b'
+      r'|\bdebit\s+will\s+be\b');
 
   /// A payment that did not go through. No money moved — unless the same
   /// message says it came back ("reversed for failed UPI txn"), which is a
@@ -412,6 +419,10 @@ class SmsImport {
     final raw = text.toLowerCase();
     final lower = raw
         .replaceAll(RegExp(r'\b(credit|debit)\s*card\b'), ' card ')
+        // "Available Credit Limit" is the card's headroom, not money
+        // arriving: left in, the word "credit" turned a card spend that also
+        // quoted its limit into income.
+        .replaceAll(RegExp(r'\b(?:credit|cr\.?)\s*(?:limit|lmt)\b'), ' limit ')
         .replaceAllMapped(_abbreviatedVerb,
             (m) => m.group(1) == 'dr' ? 'debited' : 'credited');
 
