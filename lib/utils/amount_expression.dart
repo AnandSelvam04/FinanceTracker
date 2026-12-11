@@ -5,7 +5,7 @@
 /// and the digit grouping amounts are shown with ("1,250"). Returns null for
 /// anything that is not a complete sum, including a division by zero.
 double? evaluateAmountExpression(String input) {
-  final text = input
+  final text = withoutCurrency(input)
       .replaceAll(RegExp(r'[,\s]'), '')
       .replaceAll('×', '*')
       .replaceAll('x', '*')
@@ -18,6 +18,11 @@ double? evaluateAmountExpression(String input) {
   if (value == null || !parser.atEnd || !value.isFinite) return null;
   return value;
 }
+
+/// [input] without a currency sign pasted in with an amount: "₹500+20",
+/// "Rs. 1,250", "INR 499", "\$12.99" (also A\$ and C\$).
+String withoutCurrency(String input) => input.replaceAll(
+    RegExp(r'(?:[AC]\$|[₹$€£¥₨]|\bRs\.?|\bINR\b)', caseSensitive: false), '');
 
 /// Whether [input] holds an operator between figures, so it is a sum to work
 /// out rather than a plain amount (a lone leading minus does not count).

@@ -89,6 +89,21 @@ void main() {
           isNull);
     });
 
+    test('HDFC "Sent … Ref <12 digits>" alert is a UPI payment', () {
+      expect(
+          parse('Sent Rs.250.00\nFrom HDFC Bank A/C *4821\nTo SWIGGY LIMITED'
+                  '\nOn 11/12/26\nRef 634512345678')
+              .paymentMode,
+          'UPI');
+      // Another rail named, or no UPI-length reference: not assumed.
+      expect(
+          parse('Rs.5000 sent via IMPS from A/c XX4821 to RAVI Ref 634512345678')
+              .paymentMode,
+          isNull);
+      expect(parse('Sent Rs.250 from A/c XX4821 to RAVI Ref 12345').paymentMode,
+          isNull);
+    });
+
     test('falls back to the account type, then Other', () {
       final r = parse('Rs.499 debited from A/c XX5678 to SWIGGY');
       expect(r.paymentModeFor(card), 'Credit Card');

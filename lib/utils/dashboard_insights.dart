@@ -47,7 +47,7 @@ List<Insight> dashboardInsights({
   // Nothing useful can be said about a month that has not started.
   if (DateTime(year, month).isAfter(now)) return const [];
   final throughDay = isCurrent ? now.day : 31;
-  final versus = isCurrent ? 'by this day last month' : 'the month before';
+  final versus = isCurrent ? 'this time last month' : 'the month before';
 
   int sum(Iterable<Expense> rows) =>
       rows.fold<int>(0, (t, e) => t + baseAmountOf(e));
@@ -72,7 +72,12 @@ List<Insight> dashboardInsights({
   if (overallCap > 0) {
     if (isCurrent) {
       final pace = budgetPace(
-          spent: spent, cap: overallCap, year: year, month: month, now: now);
+          spent: spent,
+          cap: overallCap,
+          year: year,
+          month: month,
+          now: now,
+          oneOff: oneOffSpend(current.map(baseAmountOf), overallCap));
       if (spent > overallCap) {
         insights.add(Insight(InsightKind.budget, InsightTone.warn,
             'You are ${money(spent - overallCap)} over this month\'s budget.'));
@@ -249,7 +254,8 @@ List<Insight> yearInsights(
   if (income > 0) {
     final kept = ((income - review.totalExpense) * 100 / income).round();
     found.add(kept >= 0
-        ? Insight(InsightKind.savings,
+        ? Insight(
+            InsightKind.savings,
             kept >= 20 ? InsightTone.good : InsightTone.neutral,
             'You kept $kept% of your income (${money(income - review.totalExpense)})')
         : Insight(InsightKind.savings, InsightTone.warn,

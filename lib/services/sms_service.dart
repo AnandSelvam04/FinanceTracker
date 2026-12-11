@@ -58,8 +58,13 @@ class SmsService {
   /// dismissed is filtered out anyway, so the overlap costs nothing.
   static const _reviewOverlap = Duration(days: 1);
 
-  static const _kIgnoredMerchants = 'smsIgnoredMerchants';
-  static const _kInvestmentMerchants = 'smsInvestmentMerchants';
+  static const _kIgnoredMerchants = ignoredMerchantsKey;
+  static const _kInvestmentMerchants = investmentMerchantsKey;
+
+  /// Where the "Always ignore" list and the remembered investment merchants
+  /// are kept; named so backups can carry them.
+  static const ignoredMerchantsKey = 'smsIgnoredMerchants';
+  static const investmentMerchantsKey = 'smsInvestmentMerchants';
 
   /// Where a default scan starts: a day before [reviewedThrough] — the moment
   /// the review queue was last left empty — but never less than
@@ -342,11 +347,11 @@ class SmsService {
       return const [];
     }
     final lower = from ?? (now ?? DateTime.now()).subtract(window);
-    final messages = email
-        ? await GmailService.fetch(since: lower, to: to)
-        : await _inbox(since: lower);
     final seen =
         await DBService().existingSourceRefs(includeIgnored: !includeDismissed);
+    final messages = email
+        ? await GmailService.fetch(since: lower, to: to, skipRefs: seen)
+        : await _inbox(since: lower);
     final ignored =
         includeDismissed ? const <String>{} : await ignoredMerchants();
 

@@ -20,15 +20,17 @@ class WhatsNew {
   WhatsNew._();
 
   /// The release [items] describe, without the build number.
-  static const version = '1.60.0';
+  static const version = '1.60.2';
 
   static const items = [
-    WhatsNewItem(Icons.mail_outline, 'Import from Gmail',
-        'Bank alert emails go into the same review queue as SMS. Turn on Read Gmail for transactions in Settings; nothing is saved until you import it.'),
-    WhatsNewItem(Icons.content_copy, 'No double entries',
-        'With SMS and Gmail both on, a payment imported from one isn\'t offered again by the other. A bank alert and the shop\'s receipt become one row.'),
-    WhatsNewItem(Icons.dashboard_customize_outlined, 'Import Gmail shortcut',
-        'Add it to the home screen in More → Customise home. It shows how many new alert emails are waiting.'),
+    WhatsNewItem(Icons.trending_up, 'A fairer month-end forecast',
+        'Big one-off payments such as rent are counted once instead of being spread across the month, so the budget forecast no longer warns you\'re heading far over budget right after paying rent.'),
+    WhatsNewItem(Icons.error_outline, 'See how far over a budget is',
+        'A category over its budget now says by how much, not just a red bar.'),
+    WhatsNewItem(Icons.bar_chart, 'Payment mix bar in Reports',
+        'The coloured bar under "How you paid" now shows, and a tiny share reads "<1%" instead of "0%".'),
+    WhatsNewItem(Icons.sms_outlined, 'HDFC UPI alerts filed as UPI',
+        'HDFC\'s "Sent Rs… To… Ref" alerts are now saved with UPI as the payment mode instead of Other. Insights also read more naturally ("up 20% on this time last month").'),
   ];
 
   static const _kSeen = 'whatsNewSeenVersion';

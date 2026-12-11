@@ -34,6 +34,18 @@ class GmailService {
 
   static const _kAccountEmail = 'gmail_account_email';
 
+  /// Gmail messages read this session, by id: the alert each holds, or null
+  /// for one that isn't a transaction. Gmail never changes a message, so the
+  /// shortcut's recount and a rescan don't download it again.
+  static final Map<String, RawSms?> _read = {};
+
+  /// Emails downloaded at once.
+  static const _parallel = 8;
+
+  /// How many read messages are kept before the ones outside the latest
+  /// scan are let go.
+  static const _maxRemembered = 2000;
+
   /// Whether the user has switched email import on in Settings. Mirrored from
   /// SettingsProvider, like [SmsService.enabled].
   static bool enabled = false;
@@ -105,6 +117,7 @@ class GmailService {
   /// pick a different account).
   static Future<void> disconnect() async {
     SmsService.clearEmailCount();
+    _read.clear();
     try {
       final token = await _token(prompt: false);
       if (token != null) await GoogleAuth.revoke(token);
@@ -120,8 +133,13 @@ class GmailService {
 
   /// Alert emails received from [since] up to [to] (or now), newest first.
   /// Throws [GmailException] when Gmail can't be read.
+  ///
+  /// Emails whose stored ref is in [skipRefs] (already imported or
+  /// dismissed) are not downloaded.
   static Future<List<RawSms>> fetch(
-      {required DateTime since, DateTime? to}) async {
+      {required DateTime since,
+      DateTime? to,
+      Set<String> skipRefs = const {}}) async {
     final override = mailboxOverride;
     if (override != null) return override(since: since, to: to);
     if (!isSupported || !enabled) return const [];
@@ -153,17 +171,40 @@ class GmailService {
         page = list.nextPageToken;
       } while (page != null && ids.length < EmailAlerts.maxMessages);
 
-      final found = <RawSms>[];
-      for (final id in ids.take(EmailAlerts.maxMessages)) {
-        final message = await api.users.messages.get('me', id,
-            format: 'full',
-            $fields: 'id,internalDate,payload(headers,mimeType,body/data,'
-                'parts(mimeType,body/data,parts(mimeType,body/data,'
-                'parts(mimeType,body/data))))');
-        final raw = toRaw(message);
-        if (raw != null) found.add(raw);
+      // Only emails not already dealt with are downloaded: one imported or
+      // dismissed would be dropped by the scan anyway, and one read earlier
+      // in this session is taken from [_read].
+      final wanted = [
+        for (final id in ids.take(EmailAlerts.maxMessages))
+          if (!skipRefs.contains(EmailAlerts.refFor(id))) id
+      ];
+      final missing = [
+        for (final id in wanted)
+          if (!_read.containsKey(id)) id
+      ];
+      // A few at a time rather than one by one: a 30-day catch-up can be a
+      // few hundred emails.
+      for (var i = 0; i < missing.length; i += _parallel) {
+        final batch = missing.skip(i).take(_parallel);
+        final messages = await Future.wait([
+          for (final id in batch)
+            api.users.messages.get('me', id,
+                format: 'full',
+                $fields: 'id,internalDate,payload(headers,mimeType,body/data,'
+                    'parts(mimeType,body/data,parts(mimeType,body/data,'
+                    'parts(mimeType,body/data))))')
+        ]);
+        for (final m in messages) {
+          if (m.id != null) _read[m.id!] = toRaw(m);
+        }
       }
-      return found;
+      if (_read.length > _maxRemembered) {
+        _read.removeWhere((id, _) => !wanted.contains(id));
+      }
+      return [
+        for (final id in wanted)
+          if (_read[id] case final RawSms raw) raw
+      ];
     } on gmail.DetailedApiRequestError catch (e) {
       AppLogger.error('Reading Gmail failed', e);
       if (e.status == 401 || e.status == 403) {

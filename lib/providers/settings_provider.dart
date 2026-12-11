@@ -407,6 +407,12 @@ class SettingsProvider extends ChangeNotifier {
     _kAlertsEnabled: bool,
     _kNotificationsEnabled: bool,
     _kDailyReminder: int,
+    // Changes every budget's figures, so a restore must bring it back.
+    _kBudgetRollover: bool,
+    // SMS import's "Always ignore" list, and the merchants it files as
+    // investments (see SmsService).
+    SmsService.ignoredMerchantsKey: List<String>,
+    SmsService.investmentMerchantsKey: String,
     // The user's own categories and the icons and colours they chose.
     CategoryStore.prefsKey: String,
     // The auto-categorise rules, in their order.
@@ -434,6 +440,9 @@ class SettingsProvider extends ChangeNotifier {
           await prefs.setInt(key as String, v);
         case (const (bool), final bool v):
           await prefs.setBool(key as String, v);
+        case (const (List<String>), final List<dynamic> v)
+            when v.every((e) => e is String):
+          await prefs.setStringList(key as String, v.cast<String>());
         default:
           break;
       }
