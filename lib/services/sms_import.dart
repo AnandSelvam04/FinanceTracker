@@ -555,6 +555,14 @@ class SmsImport {
     if (RegExp(r'\b(upi|vpa)\b').hasMatch(raw) || _bareVpa.hasMatch(raw)) {
       return 'UPI';
     }
+    // HDFC's UPI alert never says UPI: "Sent Rs.250 From HDFC Bank A/C *4821
+    // To SWIGGY … Ref 634512345678". A "sent" with a 12-digit reference (the
+    // UPI RRN) is that shape, unless the message names another rail.
+    if (RegExp(r'\bsent\b').hasMatch(raw) &&
+        RegExp(r'\bref(?:\s*no)?\.?\s*:?\s*\d{12}\b').hasMatch(raw) &&
+        !RegExp(r'\b(neft|imps|rtgs|card)\b').hasMatch(raw)) {
+      return 'UPI';
+    }
     if (RegExp(r'\bcredit\s*card\b').hasMatch(raw)) return 'Credit Card';
     if (RegExp(r'\bdebit\s*card\b').hasMatch(raw)) return 'Debit Card';
     if (RegExp(r'\b(atm|cash withdrawal)\b').hasMatch(raw)) return 'Cash';

@@ -30,7 +30,11 @@ class _HowYouPaid extends StatelessWidget {
     if (split.isEmpty) return const SizedBox.shrink();
     final total = split.fold<int>(0, (s, m) => s + m.total);
     final muted = mutedTextColor(context);
-    String share(int v) => '${(v / total * 100).round()}%';
+    // A share under half a percent reads "<1%", not a misleading "0%".
+    String share(int v) {
+      final pct = v / total * 100;
+      return pct > 0 && pct < 0.5 ? '<1%' : '${pct.round()}%';
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -54,7 +58,11 @@ class _HowYouPaid extends StatelessWidget {
                     borderRadius: BorderRadius.circular(Radii.xs),
                     child: SizedBox(
                       height: 10,
+                      // Stretched: an empty ColoredBox takes the smallest
+                      // height it is allowed, so without this the segments
+                      // were zero tall and the bar never showed.
                       child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           for (final m in split)
                             Expanded(

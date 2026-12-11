@@ -20,17 +20,17 @@ class WhatsNew {
   WhatsNew._();
 
   /// The release [items] describe, without the build number.
-  static const version = '1.60.1';
+  static const version = '1.60.2';
 
   static const items = [
-    WhatsNewItem(Icons.sms_outlined, 'Bank alerts read more accurately',
-        'A card spend that mentions your available credit limit is no longer counted as income, SBI Card\'s "Thank you for using your card" alerts are picked up, and setting up a UPI autopay is no longer counted as a payment.'),
-    WhatsNewItem(Icons.badge_outlined, 'Names instead of UPI IDs',
-        'When an alert gives both, the payee\'s name is shown ("SWIGGY" rather than "swiggy.stores@axb"). Amount fields also accept a pasted ₹ or Rs.'),
-    WhatsNewItem(Icons.backup_outlined, 'Backups keep more',
-        'Budget rollover, ignored SMS merchants and merchants you file as investments now come back when you restore.'),
-    WhatsNewItem(Icons.speed, 'Faster Gmail import',
-        'Emails already imported or dismissed are skipped, and the rest are downloaded several at a time.'),
+    WhatsNewItem(Icons.trending_up, 'A fairer month-end forecast',
+        'Big one-off payments such as rent are counted once instead of being spread across the month, so the budget forecast no longer warns you\'re heading far over budget right after paying rent.'),
+    WhatsNewItem(Icons.error_outline, 'See how far over a budget is',
+        'A category over its budget now says by how much, not just a red bar.'),
+    WhatsNewItem(Icons.bar_chart, 'Payment mix bar in Reports',
+        'The coloured bar under "How you paid" now shows, and a tiny share reads "<1%" instead of "0%".'),
+    WhatsNewItem(Icons.sms_outlined, 'HDFC UPI alerts filed as UPI',
+        'HDFC\'s "Sent Rs… To… Ref" alerts are now saved with UPI as the payment mode instead of Other. Insights also read more naturally ("up 20% on this time last month").'),
   ];
 
   static const _kSeen = 'whatsNewSeenVersion';

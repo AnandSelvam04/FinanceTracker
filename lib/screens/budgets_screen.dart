@@ -476,6 +476,13 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
                 cap: overall == null ? 0 : capOf(overall),
                 carry: overall == null ? null : carryOf(overall),
                 spent: expenseProvider.totalForMonth(_viewYear, _viewMonth),
+                oneOff: overall == null
+                    ? 0
+                    : oneOffSpend(
+                        expenseProvider
+                            .spendingForMonth(_viewYear, _viewMonth)
+                            .map(expenseProvider.baseAmountOf),
+                        capOf(overall)),
                 now: now,
                 progressColor: progressColor,
                 onSet: () => _showOverallDialog(existing: overall),
@@ -581,6 +588,10 @@ class _OverallBudgetCard extends StatelessWidget {
   final int cap;
   final int spent;
 
+  /// The part of [spent] made of one-off big payments, counted once in the
+  /// month-end forecast instead of extrapolated.
+  final int oneOff;
+
   /// Rolled over from earlier months, or null when nothing was.
   final int? carry;
 
@@ -599,6 +610,7 @@ class _OverallBudgetCard extends StatelessWidget {
     required this.cap,
     required this.carry,
     required this.spent,
+    this.oneOff = 0,
     required this.now,
     required this.progressColor,
     required this.onSet,
@@ -622,8 +634,13 @@ class _OverallBudgetCard extends StatelessWidget {
     }
     final left = cap - spent;
     final ratio = _ratio(spent, cap);
-    final pace =
-        budgetPace(spent: spent, cap: cap, year: year, month: month, now: now);
+    final pace = budgetPace(
+        spent: spent,
+        cap: cap,
+        year: year,
+        month: month,
+        now: now,
+        oneOff: oneOff);
     return Card(
       margin: EdgeInsets.zero,
       child: Padding(
@@ -758,8 +775,12 @@ class _PaceLine extends StatelessWidget {
     final Color color;
     final String text;
     if (pace.spent > pace.cap) {
-      // Already over: the progress bar says so; the pace adds nothing.
-      return const SizedBox.shrink();
+      // The full card says how far over in its own line; a category row
+      // has only the red bar, which did not say by how much.
+      if (!compact) return const SizedBox.shrink();
+      icon = Icons.error_outline;
+      color = expenseColor(context);
+      text = 'Over by ${formatMoneyRounded(pace.spent - pace.cap)}';
     } else if (pace.onTrackToOverspend) {
       icon = Icons.trending_up;
       color = warningColor(context);

@@ -70,5 +70,25 @@ void main() {
       expect(daysInMonth(2026, 2), 28);
       expect(daysInMonth(2026, 12), 31);
     });
+
+    test('a one-off payment is counted once, not spread over the month', () {
+      // 10 days into September: rent 25000 plus 5000 of everyday spend.
+      final pace = budgetPace(
+        spent: 30000,
+        cap: 60000,
+        year: 2026,
+        month: 9,
+        now: DateTime(2026, 9, 10),
+        oneOff: 25000,
+      )!;
+      // 25000 once + 5000 / 10 days * 30 = 40000, not 90000.
+      expect(pace.projected, 40000);
+      expect(pace.onTrackToOverspend, isFalse);
+    });
+
+    test('oneOffSpend picks payments above a fifth of the cap', () {
+      expect(oneOffSpend([25000, 12000, 500, 11999], 60000), 25000);
+      expect(oneOffSpend([25000], 0), 0);
+    });
   });
 }

@@ -50,7 +50,10 @@ void main() {
       // 15,000 in 15 of 30 days projects to 30,000 against a 40,000 cap.
       final found = insights(
         now: now,
-        thisMonth: [spend('Food', 1500000, DateTime(2026, 6, 5))],
+        thisMonth: [
+          for (var d = 1; d <= 15; d++)
+            spend('Food', 100000, DateTime(2026, 6, d))
+        ],
         cap: 4000000,
       );
       expect(found.first.kind, InsightKind.budget);
@@ -61,11 +64,31 @@ void main() {
     test('warns when the pace would break the budget', () {
       final found = insights(
         now: now,
-        thisMonth: [spend('Food', 1500000, DateTime(2026, 6, 5))],
+        thisMonth: [
+          for (var d = 1; d <= 15; d++)
+            spend('Food', 100000, DateTime(2026, 6, d))
+        ],
         cap: 2000000,
       );
       expect(found.first.tone, InsightTone.warn);
       expect(found.first.text, contains('₹10000 over budget'));
+    });
+
+    test('a one-off payment such as rent is not spread over the month', () {
+      // Rent 25,000 plus 5,000 of everyday spend by the 15th: 25,000 once
+      // and 10,000 of everyday spend makes 35,000, under a 60,000 cap. A
+      // straight line would have forecast 60,000.
+      final found = insights(
+        now: now,
+        thisMonth: [
+          spend('Rent', 2500000, DateTime(2026, 6, 5)),
+          for (var d = 1; d <= 10; d++)
+            spend('Food', 50000, DateTime(2026, 6, d))
+        ],
+        cap: 6000000,
+      );
+      expect(found.first.tone, InsightTone.good);
+      expect(found.first.text, contains('₹25000 under budget'));
     });
 
     test('says so when the budget is already broken', () {
@@ -97,14 +120,14 @@ void main() {
         lastMonth: [
           spend('Food', 400000, DateTime(2026, 5, 4)),
           spend('Fuel', 190000, DateTime(2026, 5, 6)),
-          // After the 15th: not part of "by this day last month".
+          // After the 15th: not part of "this time last month".
           spend('Food', 900000, DateTime(2026, 5, 25)),
         ],
       );
       final category = found.firstWhere((i) => i.kind == InsightKind.category);
       expect(category.tone, InsightTone.warn);
       expect(category.text,
-          'Food is up 50% on by this day last month (₹2000 more).');
+          'Food is up 50% on this time last month (₹2000 more).');
     });
 
     test('a past month compares whole months', () {
@@ -290,7 +313,8 @@ void main() {
         money: money,
         limit: 5,
       );
-      expect(found.first.text, 'Spending is up 140% on the same months of 2025');
+      expect(
+          found.first.text, 'Spending is up 140% on the same months of 2025');
       expect(found.first.tone, InsightTone.warn);
     });
 

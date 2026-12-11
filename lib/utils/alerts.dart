@@ -171,6 +171,19 @@ class BudgetPace {
   }
 }
 
+/// Share of a cap above which a single payment counts as a one-off for
+/// [budgetPace]: a fifth of the month's budget in one go is not everyday
+/// spending that repeats daily.
+const double kOneOffShareOfCap = 0.2;
+
+/// The total of [amounts] that are each above [kOneOffShareOfCap] of [cap],
+/// for [budgetPace]'s `oneOff`.
+int oneOffSpend(Iterable<int> amounts, int cap) {
+  if (cap <= 0) return 0;
+  final floor = cap * kOneOffShareOfCap;
+  return amounts.where((a) => a > floor).fold(0, (t, a) => t + a);
+}
+
 /// Number of days in [month] of [year].
 int daysInMonth(int year, int month) => DateTime(year, month + 1, 0).day;
 
@@ -180,18 +193,25 @@ int daysInMonth(int year, int month) => DateTime(year, month + 1, 0).day;
 /// Returns null when a forecast would mislead: the month is not the current
 /// one (a past month's spend is final; a future month has none), the cap is
 /// not positive, or fewer than [kMinPaceDays] days have elapsed.
+///
+/// [oneOff] is the part of [spent] that will not recur through the month —
+/// rent, a big bill, a gadget. It is counted once instead of being spread
+/// across every remaining day: rent of ₹25,000 on the 5th otherwise
+/// forecast ₹1,50,000 for the month.
 BudgetPace? budgetPace({
   required int spent,
   required int cap,
   required int year,
   required int month,
   required DateTime now,
+  int oneOff = 0,
 }) {
   if (cap <= 0 || now.year != year || now.month != month) return null;
   final elapsed = now.day;
   if (elapsed < kMinPaceDays) return null;
   final total = daysInMonth(year, month);
-  final projected = (spent / elapsed * total).round();
+  final once = oneOff.clamp(0, spent < 0 ? 0 : spent);
+  final projected = once + ((spent - once) / elapsed * total).round();
   return BudgetPace(
     spent: spent,
     projected: projected < spent ? spent : projected,
