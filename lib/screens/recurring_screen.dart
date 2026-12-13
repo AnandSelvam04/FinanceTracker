@@ -428,12 +428,17 @@ class _RecurringScreenState extends State<RecurringScreen> {
                     subtitle: Text(
                         '${rule.isInvestment ? 'SIP · ' : ''}${rule.category} · ${_freqLabel(rule.frequency)} · next ${formatCompactDate(rule.nextDue)}'
                         '${rule.endDate != null ? ' · ends ${formatCompactDate(rule.endDate!)}' : ''}'),
-                    trailing: Switch(
-                      value: rule.enabled,
-                      onChanged: (_) {
-                        Haptics.light();
-                        unawaited(provider.toggleEnabled(rule));
-                      },
+                    // Read out as "Netflix running, switch", not a bare
+                    // unlabelled toggle.
+                    trailing: Semantics(
+                      label: '${rule.description} running',
+                      child: Switch(
+                        value: rule.enabled,
+                        onChanged: (_) {
+                          Haptics.light();
+                          unawaited(provider.toggleEnabled(rule));
+                        },
+                      ),
                     ),
                     onTap: () => _showRuleDialog(rule: rule),
                   ),

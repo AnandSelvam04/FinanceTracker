@@ -8,6 +8,7 @@ import '../utils/build_info.dart';
 import '../utils/destinations.dart';
 import '../utils/insets.dart';
 import '../widgets/section_header.dart';
+import 'about_screen.dart';
 import 'accounts_screen.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/icon_badge.dart';
@@ -173,6 +174,12 @@ class _MoreScreenState extends State<MoreScreen> {
       _Entry('App', Destinations.settings, 'Settings',
           subtitle: 'Currency, theme, alerts, app lock',
           onTap: () => _open(const SettingsScreen())),
+      // The version in the menu itself, so "which version is this?" is
+      // answered without opening anything.
+      _Entry('App', Destinations.about, 'About Finance Tracker',
+          subtitle: BuildInfo.friendlyVersion,
+          words: "version build what's new whats new update help info",
+          onTap: () => _open(const AboutScreen())),
     ];
   }
 
@@ -286,10 +293,14 @@ class _MoreScreenState extends State<MoreScreen> {
               padding: const EdgeInsets.fromLTRB(
                   Space.lg, Space.lg, Space.lg, Space.sm),
               child: Text(
-                'Finance Tracker ${BuildInfo.label}',
+                [
+                  'Finance Tracker',
+                  BuildInfo.friendlyVersion,
+                  if (BuildInfo.buildDetail.isNotEmpty) BuildInfo.buildDetail,
+                ].join(' · '),
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                    fontSize: FontSizes.caption,
+                    fontSize: FontSizes.body,
                     color: mutedTextColor(context)),
               ),
             ),

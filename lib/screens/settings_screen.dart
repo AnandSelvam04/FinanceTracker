@@ -329,23 +329,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 spot(
                   'Accent colour',
-                  ListTile(
-                    leading: const Icon(Icons.palette_outlined),
-                    title: const Text('Accent colour'),
-                    subtitle: Wrap(
-                      spacing: 2,
-                      children: [
-                        for (final (i, c)
-                            in SettingsProvider.seedOptions.indexed)
-                          _AccentSwatch(
-                            color: c,
-                            name: _accentNames[i],
-                            selected: !settings.useWallpaperAccent &&
-                                settings.seedColor.toARGB32() == c.toARGB32(),
-                            onTap: () => settings.setSeedColor(c),
-                          ),
-                      ],
-                    ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ListTile(
+                        leading: const Icon(Icons.palette_outlined),
+                        title: const Text('Accent colour'),
+                        subtitle: Text(_accentLabel(settings)),
+                      ),
+                      // One row across the full width: tucked under the
+                      // title, the seven swatches wrapped and left the last
+                      // one alone on a second line.
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                            Space.sm, 0, Space.sm, Space.sm),
+                        child: Row(
+                          children: [
+                            for (final (i, c)
+                                in SettingsProvider.seedOptions.indexed)
+                              Expanded(
+                                child: _AccentSwatch(
+                                  color: c,
+                                  name: _accentNames[i],
+                                  selected: !settings.useWallpaperAccent &&
+                                      settings.seedColor.toARGB32() ==
+                                          c.toARGB32(),
+                                  onTap: () => settings.setSeedColor(c),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 // Only where the phone offers a wallpaper colour (Android 12+).
@@ -600,7 +615,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ListTile(
                     leading: const Icon(Icons.info_outline),
                     title: const Text('Version'),
-                    subtitle: Text(BuildInfo.label),
+                    subtitle: Text([
+                      BuildInfo.friendlyVersion,
+                      if (BuildInfo.buildDetail.isNotEmpty)
+                        BuildInfo.buildDetail,
+                    ].join(' · ')),
+                    trailing: const Icon(Icons.copy_rounded, size: 20),
                     // Identifies the exact build, so a screenshot or bug
                     // report can be tied back to a commit. Tap to copy.
                     onTap: () {
@@ -627,6 +647,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
         },
       ),
     );
+  }
+
+  /// The accent in use, named: "Indigo", or "From your wallpaper".
+  String _accentLabel(SettingsProvider settings) {
+    if (settings.useWallpaperAccent) return 'From your wallpaper';
+    final i = SettingsProvider.seedOptions.indexWhere(
+        (c) => c.toARGB32() == settings.seedColor.toARGB32());
+    return i < 0 ? 'Custom' : _accentNames[i];
   }
 
   static const _accentNames = [
@@ -820,12 +848,11 @@ class _AccentSwatch extends StatelessWidget {
           onTap: onTap,
           radius: 24,
           child: SizedBox(
-            width: 48,
             height: 48,
             child: Center(
               child: Container(
-                width: 30,
-                height: 30,
+                width: 32,
+                height: 32,
                 decoration: BoxDecoration(
                   color: color,
                   shape: BoxShape.circle,

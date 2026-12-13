@@ -24,5 +24,27 @@ void main() {
       // Launch must not depend on the version being readable.
       expect(BuildInfo.load(), completes);
     });
+
+    test('splits a version into the name and the build number', () {
+      expect(BuildInfo.nameOf('1.60.2+95'), '1.60.2');
+      expect(BuildInfo.buildOf('1.60.2+95'), '95');
+      expect(BuildInfo.nameOf('1.60.2'), '1.60.2');
+      expect(BuildInfo.buildOf('1.60.2'), '');
+    });
+
+    test('names the version in words, and admits a development build', () {
+      expect(BuildInfo.friendly('1.60.3+96'), 'Version 1.60.3');
+      expect(BuildInfo.friendly('dev'), 'Development build');
+      // Under the test harness nothing is known, so the getters agree.
+      expect(BuildInfo.friendlyVersion, 'Development build');
+    });
+
+    test('build detail lists only what is known', () {
+      expect(BuildInfo.detail('1.60.2+95', 'be292ae'), 'Build 95 · be292ae');
+      expect(
+          BuildInfo.detail('1.60.2+95', BuildInfo.unknownCommit), 'Build 95');
+      expect(BuildInfo.detail('1.60.2', 'be292ae'), 'be292ae');
+      expect(BuildInfo.detail('dev', BuildInfo.unknownCommit), isEmpty);
+    });
   });
 }

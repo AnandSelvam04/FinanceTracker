@@ -14,6 +14,11 @@ class EmptyState extends StatelessWidget {
   final String? message;
   final String? actionLabel;
   final VoidCallback? onAction;
+
+  /// The action button's icon; a plus by default, since most empty states
+  /// invite adding the first item. Pass another for actions that add
+  /// nothing ("Clear filters", "Search all years").
+  final IconData actionIcon;
   final EdgeInsets padding;
 
   const EmptyState({
@@ -23,6 +28,7 @@ class EmptyState extends StatelessWidget {
     this.message,
     this.actionLabel,
     this.onAction,
+    this.actionIcon = Icons.add,
     this.padding = const EdgeInsets.all(Space.xxl),
   });
 
@@ -64,7 +70,7 @@ class EmptyState extends StatelessWidget {
               const SizedBox(height: Space.lg),
               FilledButton.tonalIcon(
                 onPressed: onAction,
-                icon: const Icon(Icons.add),
+                icon: Icon(actionIcon),
                 label: Text(actionLabel!),
               ),
             ],

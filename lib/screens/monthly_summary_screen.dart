@@ -7,6 +7,7 @@ import '../providers/account_provider.dart';
 import '../providers/expense_provider.dart';
 import '../services/excel_export.dart';
 import '../services/statement_pdf.dart';
+import '../widgets/empty_state.dart';
 import '../widgets/section_header.dart';
 import '../widgets/category_avatar.dart';
 import '../utils/alerts.dart' show calendarDaysBetween;
@@ -323,7 +324,9 @@ class _MonthlySummaryScreenState extends State<MonthlySummaryScreen> {
                   child: SegmentedButton<_PeriodMode>(
                     showSelectedIcon: false,
                     style: const ButtonStyle(
-                      visualDensity: VisualDensity.compact,
+                      // Narrower, not shorter: four segments must fit a
+                      // small phone, but each stays a full-height target.
+                      visualDensity: VisualDensity(horizontal: -2),
                       padding: WidgetStatePropertyAll(
                           EdgeInsets.symmetric(horizontal: Space.xs)),
                     ),
@@ -508,9 +511,11 @@ class _MonthlySummaryScreenState extends State<MonthlySummaryScreen> {
       const SizedBox(height: Space.lg),
       const SectionHeader('Top categories'),
       if (topCategories.isEmpty)
-        const Padding(
-          padding: EdgeInsets.all(Space.sm),
-          child: Text('No expenses this period.'),
+        const EmptyState(
+          icon: Icons.donut_large_outlined,
+          title: 'No expenses this period',
+          message: 'Spending you record shows here, largest category first.',
+          padding: EdgeInsets.symmetric(vertical: Space.xl),
         )
       else
         Card(

@@ -59,7 +59,7 @@ class AmountCalculatorBar extends StatelessWidget {
           children: [
             for (final op in _operators)
               Padding(
-                padding: const EdgeInsets.only(right: Space.sm),
+                padding: const EdgeInsets.only(right: Space.xs),
                 child: Tooltip(
                   message: _names[op]!,
                   child: Material(
@@ -68,9 +68,11 @@ class AmountCalculatorBar extends StatelessWidget {
                     child: InkWell(
                       borderRadius: BorderRadius.circular(Radii.md),
                       onTap: () => _insert(op),
+                      // 48 by 48: the smallest a finger reliably hits
+                      // (they were 40 by 36, and a miss typed nothing).
                       child: SizedBox(
-                        width: 40,
-                        height: 36,
+                        width: 48,
+                        height: 48,
                         child: Center(
                           child: Text(
                             op,

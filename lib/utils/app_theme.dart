@@ -99,6 +99,13 @@ class AppTheme {
       },
     );
 
+    // Every button's label: the theme's label style (its size, tracking and
+    // font) at a firm weight. A bare `TextStyle(fontWeight: w600)` here
+    // replaced the label style outright, so button text fell back to the
+    // platform's default size and spacing.
+    final buttonLabel =
+        textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600);
+
     return ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
@@ -181,7 +188,7 @@ class AppTheme {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(Radii.md),
           ),
-          textStyle: const TextStyle(fontWeight: FontWeight.w600),
+          textStyle: buttonLabel,
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
@@ -191,7 +198,7 @@ class AppTheme {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(Radii.md),
           ),
-          textStyle: const TextStyle(fontWeight: FontWeight.w600),
+          textStyle: buttonLabel,
         ),
       ),
       // Outlined buttons sat beside filled ones (e.g. Scan / Speak on the add
@@ -205,7 +212,7 @@ class AppTheme {
             borderRadius: BorderRadius.circular(Radii.md),
           ),
           side: BorderSide(color: scheme.outlineVariant),
-          textStyle: const TextStyle(fontWeight: FontWeight.w600),
+          textStyle: buttonLabel,
         ),
       ),
       segmentedButtonTheme: SegmentedButtonThemeData(
@@ -216,7 +223,7 @@ class AppTheme {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(Radii.md),
           ),
-          textStyle: const TextStyle(fontWeight: FontWeight.w600),
+          textStyle: buttonLabel,
         ),
       ),
       textButtonTheme: TextButtonThemeData(
@@ -224,7 +231,7 @@ class AppTheme {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(Radii.md),
           ),
-          textStyle: const TextStyle(fontWeight: FontWeight.w600),
+          textStyle: buttonLabel,
         ),
       ),
       inputDecorationTheme: InputDecorationThemeData(

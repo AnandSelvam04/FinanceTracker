@@ -67,6 +67,7 @@ class Destinations {
   static const budgets = Destination(
       Icons.account_balance_wallet_outlined, DestinationColors.green);
   static const help = Destination(Icons.help_outline, DestinationColors.blue);
+  static const about = Destination(Icons.info_outline, DestinationColors.indigo);
 
   /// The look of each home shortcut, by its [DashboardLayout] id.
   static const shortcuts = <String, Destination>{

@@ -27,6 +27,7 @@ import '../widgets/fade_slide_in.dart';
 import '../widgets/skeleton.dart';
 import '../widgets/swipe_delete_background.dart';
 import '../widgets/transaction_edit_sheet.dart';
+import 'add_expense_screen.dart';
 import 'investment_type_screen.dart';
 import '../utils/font_sizes.dart';
 import '../utils/dimens.dart';
@@ -107,6 +108,13 @@ class _ExpenseListScreenState extends State<ExpenseListScreen> {
       return _selectedMonth == null ? 'All years' : 'All years · $month';
     }
     return '$_selectedYear · $month';
+  }
+
+  /// The period in a sentence: "December 2026", "2026", or "any December".
+  String get _periodWords {
+    final m = _selectedMonth == null ? null : monthName(_selectedMonth!);
+    if (_selectedYear == null) return m == null ? 'any year' : 'any $m';
+    return m == null ? '$_selectedYear' : '$m $_selectedYear';
   }
 
   /// Compact period picker (year + month) opened from the toolbar chip, so the
@@ -202,6 +210,21 @@ class _ExpenseListScreenState extends State<ExpenseListScreen> {
   int? _minAmount; // minor units
   int? _maxAmount; // minor units
   DateTimeRange? _dateRange;
+
+  void _clearAdvancedFilters() => setState(() {
+        _categoryFilter = null;
+        _accountFilter = null;
+        _minAmount = null;
+        _maxAmount = null;
+        _dateRange = null;
+      });
+
+  /// Whether anything beyond the period is narrowing the list: a search,
+  /// the type chips or the filter sheet.
+  bool get _isNarrowed =>
+      _searchQuery.trim().isNotEmpty ||
+      _typeFilter != null ||
+      _hasAdvancedFilters;
 
   bool get _hasAdvancedFilters =>
       _categoryFilter != null ||
@@ -749,13 +772,7 @@ class _ExpenseListScreenState extends State<ExpenseListScreen> {
                       label: const Text('Filters on'),
                       selected: true,
                       onPressed: _openFilterSheet,
-                      onDeleted: () => setState(() {
-                        _categoryFilter = null;
-                        _accountFilter = null;
-                        _minAmount = null;
-                        _maxAmount = null;
-                        _dateRange = null;
-                      }),
+                      onDeleted: _clearAdvancedFilters,
                       deleteButtonTooltipMessage: 'Clear filters',
                     ),
                 ],
@@ -797,17 +814,48 @@ class _ExpenseListScreenState extends State<ExpenseListScreen> {
                               message: 'Nothing matches in '
                                   '${_periodLabel.replaceAll(' · ', ', ')}.',
                               actionLabel: 'Search all years',
+                              actionIcon: Icons.manage_search,
                               onAction: () {
                                 setState(() => _selectedMonth = null);
                                 unawaited(_selectYear(null));
                               },
                             )
+                          // Filters, the type chips or a search are hiding
+                          // everything: say so, and undo them in one tap.
+                          else if (_isNarrowed)
+                            EmptyState(
+                              icon: Icons.filter_alt_off_outlined,
+                              title: 'Nothing matches',
+                              message: 'No transactions in $_periodWords '
+                                  'match what you picked.',
+                              actionLabel: 'Clear filters',
+                              actionIcon: Icons.filter_alt_off,
+                              onAction: () {
+                                _searchController.clear();
+                                setState(() {
+                                  _searchQuery = '';
+                                  _typeFilter = null;
+                                });
+                                _clearAdvancedFilters();
+                              },
+                            )
+                          // Nothing is filtered: the period is simply empty.
+                          // "Clear your filters" read as if something were
+                          // hidden, which on a fresh install nothing is.
                           else
-                            const EmptyState(
+                            EmptyState(
                               icon: Icons.receipt_long_outlined,
-                              title: 'No transactions found',
-                              message: 'Try a different period or clear your '
-                                  'filters.',
+                              title: 'Nothing recorded yet',
+                              message: _selectedYear == null
+                                  ? 'Transactions you add will show here.'
+                                  : 'No transactions in $_periodWords. Pick '
+                                      'another month, or add one.',
+                              actionLabel: 'Add transaction',
+                              onAction: () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                      builder: (_) =>
+                                          const AddExpenseScreen())),
                             ),
                         ],
                       ),

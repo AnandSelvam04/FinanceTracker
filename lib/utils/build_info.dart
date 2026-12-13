@@ -55,4 +55,40 @@ class BuildInfo {
   /// One-line label for the Settings screen: "1.3.0+5 (be292ae)" for a CI
   /// build, or just "1.3.0+5" locally, where the commit adds nothing.
   static String get label => hasCommit ? '$version ($commit)' : version;
+
+  /// The version people talk about, without the build number: "1.60.2".
+  static String get versionName => nameOf(version);
+
+  /// The build number alone ("95"), or empty when the version carries none.
+  static String get buildNumber => buildOf(version);
+
+  /// "Version 1.60.2" for the places the app names its version in words.
+  static String get friendlyVersion => friendly(version);
+
+  /// "Build 95 · be292ae" (or just "Build 95"): the detail under the
+  /// version, for telling two builds of one version apart. Empty when there
+  /// is nothing to add.
+  static String get buildDetail => detail(version, commit);
+
+  /// [version] without its "+build" suffix.
+  static String nameOf(String version) => version.split('+').first;
+
+  /// The "+build" suffix of [version], or empty.
+  static String buildOf(String version) {
+    final i = version.indexOf('+');
+    return i < 0 ? '' : version.substring(i + 1);
+  }
+
+  /// "Version 1.60.2", or "Development build" when the version is unknown.
+  static String friendly(String version) =>
+      version == 'dev' ? 'Development build' : 'Version ${nameOf(version)}';
+
+  /// "Build 95 · be292ae", "Build 95", "be292ae" or empty.
+  static String detail(String version, String commit) {
+    final build = buildOf(version);
+    return [
+      if (build.isNotEmpty) 'Build $build',
+      if (commit != unknownCommit) commit,
+    ].join(' · ');
+  }
 }

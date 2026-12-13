@@ -285,8 +285,8 @@ class _OwedExplainerState extends State<_OwedExplainer> {
           InkWell(
             borderRadius: BorderRadius.circular(Radii.sm),
             onTap: () => setState(() => _open = !_open),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: Space.xs),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
               child: Row(
                 children: [
                   Icon(Icons.help_outline, size: 16, color: scheme.primary),
