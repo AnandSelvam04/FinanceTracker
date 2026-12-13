@@ -295,6 +295,16 @@ class SmsImport {
       r'^\d{1,2}[-/]\d{1,2}[-/]\d{2,4},?\s+\d{1,2}:\d{2}(?::\d{2})?(?:\s*IST)?$');
   static final _nameLine = RegExp(r"^[A-Za-z0-9][A-Za-z0-9 &.*'\-]{1,39}$");
 
+  /// A merchant given as a labelled field, as Scapia's card emails do:
+  /// "Amount ₹392.00 Merchant Flipkart". The run stops at the next field's
+  /// label, since the fields sit side by side once the email is flattened.
+  static final _merchantField =
+      RegExp(r'(?:^|[\s.!:])Merchant(?:\s+Name)?\s*[:\-]?\s+'
+          '($_merchantWord(?:\\s+(?!$_fieldLabel)$_merchantWord){0,3})');
+  static const _fieldLabel =
+      r'(?:Date|Time|Amount|Card|Status|Reward|Rewards|Transaction|Txn|Ref|'
+      r'Reference|Location|Category|Total|Points|Mode)\b';
+
   /// "Info: ACH D- ZERODHA BROKING." — HDFC's narration field, used when
   /// nothing else names the other party.
   static final _info = RegExp(r'\bInfo:\s*([^.]{2,60})');
@@ -722,6 +732,14 @@ class SmsImport {
         final name = match.group(1)!.trim();
         if (_isPayeeName(name)) return name;
       }
+    }
+
+    final field = _merchantField.firstMatch(text)?.group(1)?.trim();
+    if (field != null &&
+        _isPayeeName(field) &&
+        !_footerWord.hasMatch(field) &&
+        !_railName.hasMatch(field)) {
+      return field;
     }
 
     for (final match in _merchant.allMatches(text)) {

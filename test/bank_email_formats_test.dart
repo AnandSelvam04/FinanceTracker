@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:finance_tracker/models/expense.dart';
 import 'package:finance_tracker/services/db_service.dart';
 import 'package:finance_tracker/services/email_alerts.dart';
 import 'package:finance_tracker/services/gmail_service.dart';
@@ -52,6 +53,37 @@ We're here to support you in every step of the way.
 
 Warm regards,
 HDFC Bank''';
+
+/// Scapia's card email, which gives the merchant as a labelled field, laid
+/// out as its table. The card digits are made up.
+const _scapiaHtml = '<html><body><table>'
+    '<tr><td><h2>Your transaction was successful!</h2></td></tr>'
+    "<tr><td>You've earned 39 rewards for your transaction on 13-12-2026 at "
+    '01:38 PM using your Scapia Federal Visa Credit Card ending in 3321.'
+    '</td></tr>'
+    '<tr><td>Amount</td><td>&#8377;392.00</td></tr>'
+    '<tr><td>Merchant</td><td>Flipkart</td></tr>'
+    '</table></body></html>';
+
+const _scapiaText = """Your transaction was successful!
+
+You've earned 39 rewards for your transaction on 13-12-2026 at 01:38 PM using your Scapia Federal Visa Credit Card ending in 3321.
+
+Amount
+₹392.00
+
+Merchant
+Flipkart""";
+
+const _scapiaFrom = 'Scapia <alerts@scapia.cards>';
+
+/// Federal Bank's SMS for the same purchase, which names no card digits.
+RawSms _scapiaSms() => RawSms(
+    sender: 'JD-FEDSCP-S',
+    body: 'Your txn of ₹392.00 at Flipkart on your Scapia Federal Visa credit '
+        'card was successful. Not you? Go to Scapia support on the app.'
+        '- Federal Bank',
+    receivedAt: DateTime(2026, 12, 13, 13, 38));
 
 /// [text] as the HTML a bank sends: one paragraph per block, lines broken
 /// with <br>.
@@ -110,6 +142,30 @@ void main() {
         expect(p.paymentMode, 'UPI');
       });
     }
+
+    test('Scapia card spend names the merchant field', () {
+      for (final text in [_scapiaText, EmailAlerts.plainText(_scapiaHtml)]) {
+        final alert = EmailAlerts.alertText(text, sender: 'SCAPIA-EMAIL');
+        expect(alert, isNotNull);
+        final p = SmsImport.parse(
+            sender: 'SCAPIA-EMAIL',
+            body: alert!,
+            receivedAt: DateTime(2026, 12, 13, 13, 39))!;
+        expect(p.type, DbConstants.txExpense);
+        expect(p.amount, 39200);
+        expect(p.last4, '3321');
+        expect(p.description, 'Flipkart');
+      }
+    });
+
+    test('a merchant field stops at the next label', () {
+      final p = SmsImport.parse(
+          sender: 'SCAPIA-EMAIL',
+          body: 'Your transaction was successful! Amount ₹120.00 Merchant '
+              'Blue Tokai Coffee Date 13-12-2026 Card ending in 3321',
+          receivedAt: DateTime(2026, 12, 13))!;
+      expect(p.description, 'Blue Tokai Coffee');
+    });
 
     test('the card limit footer alone is not money arriving', () {
       expect(
@@ -210,6 +266,58 @@ void main() {
       final found = await SmsService.scan(now: now, source: AlertSource.email);
       expect(found.map((p) => p.description), ['LAKSHMI GENERAL STORES']);
       expect(SmsService.emailsLeftForSms, 1);
+    });
+
+    // The SMS names no card digits, so the two are matched by merchant.
+    // Scapia's email used to come out as "SCAPIA" and so showed in both.
+    group('a Scapia purchase by SMS and email', () {
+      setUp(() {
+        GmailService.mailboxOverride = ({required since, to}) async =>
+            [GmailService.toRaw(_message('s1', _scapiaFrom, _scapiaHtml))!];
+      });
+
+      test('the email waits for the SMS queue', () async {
+        SmsService.enabled = true;
+        SmsService.inboxOverride = () async => [_scapiaSms()];
+        final found =
+            await SmsService.scan(now: now, source: AlertSource.email);
+        expect(found, isEmpty);
+        expect(SmsService.emailsLeftForSms, 1);
+        final sms = await SmsService.scan(now: now);
+        expect(sms.map((p) => p.description), ['Flipkart']);
+      });
+
+      test('importing the SMS hides the email', () async {
+        final sms = _scapiaSms();
+        final parsed = SmsImport.parse(
+            sender: sms.sender, body: sms.body, receivedAt: sms.receivedAt)!;
+        await DBService().insertExpense(Expense(
+            description: parsed.description,
+            amount: parsed.amount,
+            date: parsed.date,
+            category: 'Shopping',
+            paymentMode: 'Card',
+            type: DbConstants.txExpense,
+            sourceRef: parsed.sourceRef));
+        final found =
+            await SmsService.scan(now: now, source: AlertSource.email);
+        expect(found, isEmpty);
+      });
+
+      test('importing the email hides the SMS', () async {
+        await DBService().insertExpense(Expense(
+            description: 'Flipkart',
+            amount: 39200,
+            date: DateTime(2026, 12, 13, 13),
+            category: 'Shopping',
+            paymentMode: 'Card',
+            type: DbConstants.txExpense,
+            sourceRef: EmailAlerts.refFor('s1')));
+        SmsService.enabled = true;
+        SmsService.inboxOverride = () async => [_scapiaSms()];
+        final found = await SmsService.scan(now: now);
+        expect(found, isEmpty);
+      });
     });
   });
 }
