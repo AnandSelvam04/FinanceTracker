@@ -395,8 +395,15 @@ class SmsService {
     final unimported =
         await _withoutOtherSourceEchoes(collapsed, from: lower, to: upper);
     if (!email) return unimported;
-    return _withoutSmsEchoes(unimported, from: lower, to: upper);
+    final kept = await _withoutSmsEchoes(unimported, from: lower, to: upper);
+    emailsLeftForSms = unimported.length - kept.length;
+    return kept;
   }
+
+  /// How many alert emails the latest Gmail scan left out because the phone
+  /// has an SMS for the same payment, which the SMS queue offers instead. The
+  /// Gmail queue says so, so a missing email isn't taken for a fault.
+  static int emailsLeftForSms = 0;
 
   /// [emails] without the ones whose payment the phone also has an SMS for.
   ///

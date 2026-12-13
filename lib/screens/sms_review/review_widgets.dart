@@ -11,6 +11,9 @@ class _EmptyState extends StatelessWidget {
   final bool permissionBlocked;
   final String rangeLabel;
   final bool includeDismissed;
+
+  /// Alert emails left out because the SMS queue has the same payments.
+  final int leftForSms;
   final VoidCallback onRetry;
   const _EmptyState({
     required this.source,
@@ -19,6 +22,7 @@ class _EmptyState extends StatelessWidget {
     required this.permissionBlocked,
     required this.rangeLabel,
     required this.includeDismissed,
+    this.leftForSms = 0,
     required this.onRetry,
   });
 
@@ -61,7 +65,8 @@ class _EmptyState extends StatelessWidget {
           'already imported${includeDismissed ? '' : ' or dismissed'} are not '
           'shown again.'
           '${includeDismissed ? '' : ' Widen the range or show dismissed '
-              'messages from the toolbar.'}';
+              'messages from the toolbar.'}'
+          '${email && leftForSms > 0 ? '\n\n${_LeftForSmsNote.text(leftForSms)}' : ''}';
     }
 
     return Center(
@@ -74,7 +79,8 @@ class _EmptyState extends StatelessWidget {
                 permissionDenied || error != null
                     ? Icons.lock_outline
                     : (email ? Icons.mail_outline : Icons.sms_outlined),
-                size: 48, color: mutedTextColor(context)),
+                size: 48,
+                color: mutedTextColor(context)),
             const SizedBox(height: Space.md),
             Text(message, textAlign: TextAlign.center),
             if (supported) ...[
@@ -98,6 +104,34 @@ class _EmptyState extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Says that some alert emails are not listed because the phone has an SMS
+/// for the same payment, which Import from SMS offers instead.
+class _LeftForSmsNote extends StatelessWidget {
+  final int count;
+  const _LeftForSmsNote({required this.count});
+
+  static String text(int count) => count == 1
+      ? '1 alert email isn\'t listed here because the same payment came by '
+          'SMS. You\'ll find it in Import from SMS.'
+      : '$count alert emails aren\'t listed here because the same payments '
+          'came by SMS. You\'ll find them in Import from SMS.';
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(Space.md, Space.sm, Space.md, 0),
+        child: Row(
+          children: [
+            Icon(Icons.info_outline, size: 18, color: mutedTextColor(context)),
+            const SizedBox(width: Space.sm),
+            Expanded(
+              child: Text(text(count),
+                  style: TextStyle(color: mutedTextColor(context))),
+            ),
+          ],
+        ),
+      );
 }
 
 /// The bar above the queue: what the scan found, and the actions that work

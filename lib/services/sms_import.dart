@@ -348,14 +348,18 @@ class SmsImport {
       !_currencyLead.hasMatch(name);
 
   /// UPI handles, which are lower-case and so miss [_merchant].
+  ///
+  /// A handle the bank partly masks ("VPA *********yl4z@ptys") is read
+  /// without its stars.
   static final _vpa = RegExp(
-      r'\b(?:vpa|upi(?:/| id)?)\s*:?\s*([\w.\-]{2,}@[a-z]{2,})',
+      r'\b(?:vpa|upi(?:/| id)?)\s*:?\s*\**([\w.\-]{2,}@[a-z]{2,})',
       caseSensitive: false);
 
   /// A payee's name straight after a labelled UPI handle, up to " on", a
-  /// clause break or the end: "swiggy.stores@axb SWIGGY on 08-12-26".
+  /// clause break or the end: "swiggy.stores@axb SWIGGY on 08-12-26", or in
+  /// brackets: "VPA shop@ptys (ANANDHI FANCY SHOPEE) on 13-12-26".
   static final _nameAfterVpa = RegExp(
-      r"\s+([A-Za-z][A-Za-z&.' ]{1,40}?)(?=\s+on\b|\s*[.,;](?:\s|$)|\s*$)");
+      r"\s+\(?([A-Za-z][A-Za-z&.' ]{1,40}?)\)?(?=\s+on\b|\s*[.,;](?:\s|$)|\s*$)");
 
   /// Words that can follow a handle without being anyone's name.
   static final _notAName = RegExp(
@@ -428,7 +432,9 @@ class SmsImport {
     // income, which is the single most common way this goes wrong.
     final raw = text.toLowerCase();
     final lower = raw
-        .replaceAll(RegExp(r'\b(credit|debit)\s*card\b'), ' card ')
+        // "Credit Cards" too: ICICI's limit footer ("the limits of all the
+        // Credit Cards issued to …") read as money arriving.
+        .replaceAll(RegExp(r'\b(credit|debit)\s*cards?\b'), ' card ')
         // "Available Credit Limit" is the card's headroom, not money
         // arriving: left in, the word "credit" turned a card spend that also
         // quoted its limit into income.

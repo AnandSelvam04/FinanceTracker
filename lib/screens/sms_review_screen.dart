@@ -82,6 +82,10 @@ class _SmsReviewScreenState extends State<SmsReviewScreen>
   String? _error;
 
   List<SmsDraft> _drafts = [];
+
+  /// Alert emails the last scan left to the SMS queue, which has the same
+  /// payments (see [SmsService.emailsLeftForSms]).
+  int _leftForSms = 0;
   bool _loading = true;
   bool _importing = false;
 
@@ -296,6 +300,7 @@ class _SmsReviewScreenState extends State<SmsReviewScreen>
     setState(() {
       _permissionDenied = false;
       _permissionBlocked = false;
+      _leftForSms = _email ? SmsService.emailsLeftForSms : 0;
       _scannedAt = now;
       _dismissedRefs = dismissedRefs;
       _scanCoversBacklog = range.to == null && !lower.isAfter(backlogStart);
@@ -843,9 +848,11 @@ class _SmsReviewScreenState extends State<SmsReviewScreen>
                   permissionBlocked: _permissionBlocked,
                   rangeLabel: _range.label,
                   includeDismissed: _includeDismissed,
+                  leftForSms: _error == null ? _leftForSms : 0,
                   onRetry: _scan)
               : Column(
                   children: [
+                    if (_leftForSms > 0) _LeftForSmsNote(count: _leftForSms),
                     _BulkActionBar(
                       total: _drafts.length,
                       selected: selectedCount,
