@@ -65,6 +65,20 @@ class GoogleAuth {
         .clearAuthorizationToken(accessToken: token);
   }
 
+  /// Forgets [token] on the phone without giving up the grant, for a token
+  /// Google has refused. Android keeps handing out the same access token
+  /// until it expires, so without this a token refused because access was
+  /// taken back (or ran out) is offered again on every retry and the user is
+  /// never asked to allow access again.
+  static Future<void> forget(String token) async {
+    try {
+      await GoogleSignIn.instance.authorizationClient
+          .clearAuthorizationToken(accessToken: token);
+    } catch (e) {
+      AppLogger.error('Forgetting a refused Google token failed', e);
+    }
+  }
+
   /// An HTTP client that sends [accessToken] with every request.
   static http.Client clientFor(String accessToken) =>
       _AuthClient({'Authorization': 'Bearer $accessToken'});

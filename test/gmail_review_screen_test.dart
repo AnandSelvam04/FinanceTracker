@@ -89,4 +89,38 @@ void main() {
     expect(find.text('SWIGGY'), findsNothing);
     await tester.binding.setSurfaceSize(null);
   });
+
+  testWidgets('refused Gmail access offers Connect Gmail, not Try again',
+      (tester) async {
+    GmailService.mailboxOverride = ({required since, to}) async =>
+        throw const GmailException(
+            'Gmail refused access. Tap Connect Gmail to allow it again.',
+            needsAccess: true);
+    final accounts = (await tester.runAsync(() async {
+      final a = AccountProvider();
+      await a.fetchAccounts();
+      return a;
+    }))!;
+    await tester.pumpWidget(MultiProvider(
+      providers: [
+        ChangeNotifierProvider<AccountProvider>.value(value: accounts),
+        ChangeNotifierProvider(create: (_) => ExpenseProvider()),
+        ChangeNotifierProvider(create: (_) => InvestmentProvider()),
+        ChangeNotifierProvider(create: (_) => RecurringProvider()),
+      ],
+      child:
+          const MaterialApp(home: SmsReviewScreen(source: AlertSource.email)),
+    ));
+    for (var i = 0;
+        i < 20 && find.text('Connect Gmail').evaluate().isEmpty;
+        i++) {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+    }
+    expect(tester.takeException(), isNull);
+    expect(find.textContaining('Gmail refused access'), findsOneWidget);
+    expect(find.text('Connect Gmail'), findsOneWidget);
+    expect(find.text('Try again'), findsNothing);
+  });
 }

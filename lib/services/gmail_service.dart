@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:googleapis/gmail/v1.dart' as gmail;
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/app_logger.dart';
@@ -14,7 +16,11 @@ import 'sms_service.dart';
 /// A Gmail failure the user can act on, already worded for them.
 class GmailException implements Exception {
   final String message;
-  const GmailException(this.message);
+
+  /// Whether the way forward is to allow Gmail access (again), so the
+  /// review screen offers Connect Gmail rather than Try again.
+  final bool needsAccess;
+  const GmailException(this.message, {this.needsAccess = false});
   @override
   String toString() => message;
 }
@@ -71,6 +77,10 @@ class GmailService {
   static Future<String?> _token({required bool prompt}) async =>
       GoogleAuth.token(scopes, email: await _rememberedEmail(), prompt: prompt);
 
+  /// The access token the latest [connect] used, so one Gmail refuses can be
+  /// forgotten (see [GoogleAuth.forget]).
+  static String? _lastToken;
+
   /// A Gmail client, asking the user to choose an account and allow read
   /// access when they have not yet. Null when they cancelled; throws
   /// [GmailException] when Google refused.
@@ -86,6 +96,7 @@ class GmailService {
       throw GmailException(messageFor(null, '${e.code} ${e.message}'));
     }
     if (token == null) return null;
+    _lastToken = token;
     final api = gmail.GmailApi(GoogleAuth.clientFor(token));
     await _rememberAccount(api);
     return api;
@@ -148,7 +159,8 @@ class GmailService {
     if (api == null) {
       throw const GmailException(
           'Gmail access has not been given yet, or has run out. Tap '
-          'Connect Gmail to allow it.');
+          'Connect Gmail to allow it.',
+          needsAccess: true);
     }
     // Gmail's after:/before: take whole seconds since the epoch.
     final q = StringBuffer(EmailAlerts.query)
@@ -207,18 +219,54 @@ class GmailService {
       ];
     } on gmail.DetailedApiRequestError catch (e) {
       AppLogger.error('Reading Gmail failed', e);
+      if (e.status == 403 && _apiSwitchedOff(e)) {
+        throw const GmailException(
+            'The Gmail API is not switched on for this app\'s Google Cloud '
+            'project. See docs/GMAIL_SETUP.md.');
+      }
       if (e.status == 401 || e.status == 403) {
-        throw GmailException(e.status == 403 &&
-                (e.message ?? '').toLowerCase().contains('not been used')
-            ? 'The Gmail API is not switched on for this app\'s Google '
-                'Cloud project. See docs/GMAIL_SETUP.md.'
-            : 'Gmail refused access. Tap Connect Gmail to allow it again.');
+        // Without this the phone offers the same refused token on every
+        // retry, and Connect Gmail never gets as far as asking.
+        final refused = _lastToken;
+        if (refused != null) await GoogleAuth.forget(refused);
+        _lastToken = null;
+        throw const GmailException(
+            'Gmail refused access. Tap Connect Gmail to allow it again.',
+            needsAccess: true);
+      }
+      if (e.status == 429) {
+        throw const GmailException(
+            'Gmail is asking the app to slow down. Wait a minute and try '
+            'again.');
       }
       throw GmailException('Gmail could not be read (${e.status}).');
     } on SocketException {
-      throw const GmailException(
-          'Could not reach Gmail. Check your connection and try again.');
+      throw _unreachable;
+    } on http.ClientException {
+      // A dropped connection that isn't a SocketException.
+      throw _unreachable;
+    } on TlsException {
+      throw _unreachable;
+    } on TimeoutException {
+      throw _unreachable;
     }
+  }
+
+  static const _unreachable = GmailException(
+      'Could not reach Gmail. Check your connection and try again.');
+
+  /// Whether [e] says the Gmail API is off for the Cloud project, which
+  /// Google words as "Gmail API has not been used in project … or it is
+  /// disabled" (reason accessNotConfigured / SERVICE_DISABLED).
+  static bool _apiSwitchedOff(gmail.DetailedApiRequestError e) {
+    final text = [
+      e.message,
+      for (final d in e.errors) ...[d.reason, d.message],
+    ].whereType<String>().join(' ').toLowerCase();
+    return text.contains('not been used') ||
+        text.contains('accessnotconfigured') ||
+        text.contains('service_disabled') ||
+        text.contains('is disabled');
   }
 
   /// The alert in [message] as a [RawSms], or null when no part of it reads

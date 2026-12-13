@@ -256,7 +256,8 @@ class _SmsReviewScreenState extends State<SmsReviewScreen>
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _permissionDenied = false;
+        // Refused or expired access: the button says Connect Gmail.
+        _permissionDenied = e.needsAccess;
         _error = e.message;
         _drafts = [];
       });

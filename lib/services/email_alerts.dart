@@ -113,8 +113,27 @@ class EmailAlerts {
   /// first, and keeps the first run [SmsImport] accepts: wide enough to take
   /// in a table's rows, stopping short of a footer that would make the
   /// parser reject the whole message.
+  ///
+  /// Many banks write the alert and the safety footer ("never share your
+  /// OTP", "click here to report") in one paragraph, so no run of whole lines
+  /// passes. When none does, the lines are cut into sentences and the same
+  /// search runs over those.
   static String? alertText(String text, {required String sender}) {
     final lines = _tidyLines(text).split('\n').take(_scanLines).toList();
+    return _firstAccepted(lines, sender) ??
+        _firstAccepted([for (final l in lines) ..._sentencesOf(l)], sender);
+  }
+
+  /// A sentence ends at ".", "!" or "?" followed by a space and a capital
+  /// letter, so "Rs. 500", "500.00" and "A/c no. XX1234" stay whole.
+  static final _sentenceEnd = RegExp(r'(?<=[.!?])\s+(?=[A-Z])');
+
+  static Iterable<String> _sentencesOf(String line) =>
+      line.split(_sentenceEnd).map((s) => s.trim()).where((s) => s.isNotEmpty);
+
+  /// The first run of up to [_maxLines] consecutive [lines] that [SmsImport]
+  /// reads as a transaction, widest first from the top.
+  static String? _firstAccepted(List<String> lines, String sender) {
     final at = DateTime(2000);
     for (var start = 0; start < lines.length; start++) {
       final widest =
