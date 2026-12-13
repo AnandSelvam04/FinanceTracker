@@ -20,17 +20,19 @@ class WhatsNew {
   WhatsNew._();
 
   /// The release [items] describe, without the build number.
-  static const version = '1.60.2';
+  static const version = '1.60.3';
 
   static const items = [
-    WhatsNewItem(Icons.trending_up, 'A fairer month-end forecast',
-        'Big one-off payments such as rent are counted once instead of being spread across the month, so the budget forecast no longer warns you\'re heading far over budget right after paying rent.'),
-    WhatsNewItem(Icons.error_outline, 'See how far over a budget is',
-        'A category over its budget now says by how much, not just a red bar.'),
-    WhatsNewItem(Icons.bar_chart, 'Payment mix bar in Reports',
-        'The coloured bar under "How you paid" now shows, and a tiny share reads "<1%" instead of "0%".'),
-    WhatsNewItem(Icons.sms_outlined, 'HDFC UPI alerts filed as UPI',
-        'HDFC\'s "Sent Rs… To… Ref" alerts are now saved with UPI as the payment mode instead of Other. Insights also read more naturally ("up 20% on this time last month").'),
+    WhatsNewItem(Icons.mail_outline, 'More bank emails found',
+        'Gmail import now reads alert emails that put the payment and the "never share your OTP" warning in one paragraph, and ICICI and HDFC UPI alerts with their payee. Many HDFC, ICICI, SBI and Kotak emails were skipped before.'),
+    WhatsNewItem(
+        Icons.lock_open,
+        'Connect Gmail works again after access runs out',
+        'When Google ends the app\'s Gmail access, the import screen offers Connect Gmail instead of failing the same way on every try, and a dropped connection shows a message instead of loading forever.'),
+    WhatsNewItem(Icons.content_copy, 'One payment, one row',
+        'A card payment that arrives by both SMS and email now shows in one import list only, including Scapia card spends. When an email is waiting in Import from SMS instead, Import from Gmail says so.'),
+    WhatsNewItem(Icons.info_outline, 'New About page',
+        'More → About Finance Tracker shows the version and build number, What\'s new and How to use. Empty months and reports now say so clearly, and small buttons are easier to tap.'),
   ];
 
   static const _kSeen = 'whatsNewSeenVersion';
