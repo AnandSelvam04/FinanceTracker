@@ -166,6 +166,37 @@ void main() {
       expect(SmsService.emailsLeftForSms, 0);
     });
 
+    // HDFC stops texting debits of up to Rs.500 from 1 January 2027 and
+    // ICICI from 7 January: small payments then arrive by email only. An
+    // email is left out only for an SMS of the same payment, never because
+    // its bank or its size usually comes by SMS.
+    test('small payments with no SMS show with SMS import on', () async {
+      SmsService.enabled = true;
+      SmsService.inboxOverride = () async => [
+            // Larger payments the banks still text about.
+            RawSms(
+                sender: 'VM-HDFCBK',
+                body: 'Rs.1,250.00 debited from A/c XX5582 to AMAZON on '
+                    '13-12-26.',
+                receivedAt: DateTime(2026, 12, 13, 11)),
+            RawSms(
+                sender: 'JD-ICICIT-S',
+                body: 'INR 2,400.00 spent using ICICI Bank Card XX4417 on '
+                    '13-Dec-26 on FLIPKART.',
+                receivedAt: DateTime(2026, 12, 13, 10)),
+            // The same amount as the HDFC email, but from another account.
+            RawSms(
+                sender: 'VM-SBIUPI',
+                body: 'Rs.30.00 debited from A/c XX9001 to CHAI POINT on '
+                    '13-12-26.',
+                receivedAt: DateTime(2026, 12, 13, 12)),
+          ];
+      final found = await SmsService.scan(now: now, source: AlertSource.email);
+      expect(found.map((p) => p.description),
+          containsAll(['RAVI STORES', 'LAKSHMI GENERAL STORES']));
+      expect(SmsService.emailsLeftForSms, 0);
+    });
+
     test('counts an email left to the SMS queue', () async {
       SmsService.enabled = true;
       SmsService.inboxOverride = () async => [
